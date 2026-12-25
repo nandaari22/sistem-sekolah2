@@ -305,6 +305,155 @@ $cardGradients = [
         var hiddenAt = null;
         var baselineW = window.innerWidth;
         var navVisible = true;
+        var JODOH_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#e11d48', '#0284c7', '#7c3aed', '#059669', '#db2777'];
+        var jodohRuntime = null;
+
+        function redrawExamJodohSvg() {
+          var jr = jodohRuntime;
+          if (!jr || !jr.boardEl || !jr.svgEl || !document.body.contains(jr.boardEl)) return;
+          var br = jr.boardEl.getBoundingClientRect();
+          if (br.width <= 0 || br.height <= 0) return;
+          jr.svgEl.setAttribute('viewBox', '0 0 ' + br.width + ' ' + br.height);
+          jr.svgEl.setAttribute('width', String(br.width));
+          jr.svgEl.setAttribute('height', String(br.height));
+          while (jr.svgEl.firstChild) jr.svgEl.removeChild(jr.svgEl.firstChild);
+
+          var ns = 'http://www.w3.org/2000/svg';
+          var leftDots = jr.boardEl.querySelectorAll('[data-exam-dot="left"]');
+          var rightDots = jr.boardEl.querySelectorAll('[data-exam-dot="right"]');
+
+          Object.keys(jr.idxMap || {}).forEach(function (kStr) {
+            var kIdx = parseInt(kStr, 10);
+            var lDot = leftDots[kIdx];
+            if (!lDot) return;
+            var lr = lDot.getBoundingClientRect();
+            var x1 = lr.left + lr.width / 2 - br.left;
+            var y1 = lr.top + lr.height / 2 - br.top;
+            var targets = Array.isArray(jr.idxMap[kStr]) ? jr.idxMap[kStr] : [];
+            var color = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+
+            targets.forEach(function (rStr) {
+              var rIdx = parseInt(rStr, 10);
+              var rDot = rightDots[rIdx];
+              if (!rDot) return;
+              var rr = rDot.getBoundingClientRect();
+              var x2 = rr.left + rr.width / 2 - br.left;
+              var y2 = rr.top + rr.height / 2 - br.top;
+              var dx = Math.max(28, Math.abs(x2 - x1) * 0.5);
+              var d = 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + dx) + ' ' + y1 + ', ' + (x2 - dx) + ' ' + y2 + ', ' + x2 + ' ' + y2;
+
+              var hit = document.createElementNS(ns, 'path');
+              hit.setAttribute('d', d);
+              hit.setAttribute('fill', 'none');
+              hit.setAttribute('stroke', 'transparent');
+              hit.setAttribute('stroke-width', '14');
+              hit.setAttribute('stroke-linecap', 'round');
+              hit.style.pointerEvents = jr.drag ? 'none' : 'stroke';
+              hit.style.cursor = 'pointer';
+              hit.addEventListener('click', function () {
+                var arr = Array.isArray(jr.idxMap[kStr]) ? jr.idxMap[kStr] : [];
+                var filtered = arr.filter(function (v) { return v !== rStr; });
+                if (filtered.length > 0) jr.idxMap[kStr] = filtered;
+                else delete jr.idxMap[kStr];
+                jr.commit();
+              });
+
+              var vis = document.createElementNS(ns, 'path');
+              vis.setAttribute('d', d);
+              vis.setAttribute('fill', 'none');
+              vis.setAttribute('stroke', color);
+              vis.setAttribute('stroke-width', '3');
+              vis.setAttribute('stroke-linecap', 'round');
+
+              var c1 = document.createElementNS(ns, 'circle');
+              c1.setAttribute('cx', String(x1));
+              c1.setAttribute('cy', String(y1));
+              c1.setAttribute('r', '4');
+              c1.setAttribute('fill', color);
+
+              var c2 = document.createElementNS(ns, 'circle');
+              c2.setAttribute('cx', String(x2));
+              c2.setAttribute('cy', String(y2));
+              c2.setAttribute('r', '4');
+              c2.setAttribute('fill', color);
+
+              jr.svgEl.appendChild(hit);
+              jr.svgEl.appendChild(vis);
+              jr.svgEl.appendChild(c1);
+              jr.svgEl.appendChild(c2);
+            });
+          });
+
+          if (jr.drag && jr.drag.moved) {
+            var ds = jr.drag;
+            var dxP = Math.max(24, Math.abs(ds.curX - ds.startX) * 0.45);
+            var dP = ds.fromSide === 'left'
+              ? 'M ' + ds.startX + ' ' + ds.startY + ' C ' + (ds.startX + dxP) + ' ' + ds.startY + ', ' + (ds.curX - dxP) + ' ' + ds.curY + ', ' + ds.curX + ' ' + ds.curY
+              : 'M ' + ds.startX + ' ' + ds.startY + ' C ' + (ds.startX - dxP) + ' ' + ds.startY + ', ' + (ds.curX + dxP) + ' ' + ds.curY + ', ' + ds.curX + ' ' + ds.curY;
+            var prev = document.createElementNS(ns, 'path');
+            prev.setAttribute('d', dP);
+            prev.setAttribute('fill', 'none');
+            prev.setAttribute('stroke', ds.fromSide === 'left' ? JODOH_COLORS[ds.fromIdx % JODOH_COLORS.length] : '#0d9488');
+            prev.setAttribute('stroke-width', '3');
+            prev.setAttribute('stroke-dasharray', '6 4');
+            prev.setAttribute('stroke-linecap', 'round');
+            jr.svgEl.appendChild(prev);
+          }
+        }
+
+        window.addEventListener('pointermove', function (ev) {
+          var jr = jodohRuntime;
+          if (!jr || !jr.drag || !jr.boardEl) return;
+          var br = jr.boardEl.getBoundingClientRect();
+          var cx = ev.clientX - br.left;
+          var cy = ev.clientY - br.top;
+          var dist = Math.hypot(cx - jr.drag.startX, cy - jr.drag.startY);
+          jr.drag.curX = cx;
+          jr.drag.curY = cy;
+          if (dist > 6) jr.drag.moved = true;
+          redrawExamJodohSvg();
+        });
+
+        window.addEventListener('pointerup', function (ev) {
+          var jr = jodohRuntime;
+          if (!jr || !jr.drag) return;
+          var ds = jr.drag;
+          jr.drag = null;
+
+          if (!ds.moved) {
+            if (!jr.activePick) {
+              jr.activePick = { side: ds.fromSide, idx: ds.fromIdx };
+            } else if (jr.activePick.side === ds.fromSide && jr.activePick.idx === ds.fromIdx) {
+              jr.activePick = null;
+            } else if (jr.activePick.side === ds.fromSide) {
+              jr.activePick = { side: ds.fromSide, idx: ds.fromIdx };
+            } else {
+              var kI = ds.fromSide === 'left' ? ds.fromIdx : jr.activePick.idx;
+              var rI = ds.fromSide === 'right' ? ds.fromIdx : jr.activePick.idx;
+              jr.connect(kI, rI, true);
+              return;
+            }
+            jr.rerender();
+            return;
+          }
+
+          var under = document.elementFromPoint(ev.clientX, ev.clientY);
+          var targetEl = under && under.closest ? under.closest('[data-exam-side][data-exam-idx]') : null;
+          if (targetEl) {
+            var tSide = targetEl.getAttribute('data-exam-side');
+            var tIdx = parseInt(targetEl.getAttribute('data-exam-idx') || '-1', 10);
+            if (tSide && tSide !== ds.fromSide && tIdx >= 0) {
+              var kIdx = ds.fromSide === 'left' ? ds.fromIdx : tIdx;
+              var rIdx = ds.fromSide === 'right' ? ds.fromIdx : tIdx;
+              jr.connect(kIdx, rIdx, false);
+              return;
+            }
+          }
+          redrawExamJodohSvg();
+        });
+
+        window.addEventListener('resize', redrawExamJodohSvg);
+
 
         var confirmBox = document.getElementById('cbt2ConfirmBox');
         var runnerBox = document.getElementById('cbt2RunnerBox');
@@ -635,100 +784,311 @@ $cardGradients = [
 
             if (jType === 3) {
               var jod = it.jodohkan_data || { jawaban: {} };
-              var kiriList = Array.isArray(jod.kiri) ? jod.kiri : [];
-              var kananList = Array.isArray(jod.kanan) ? jod.kanan : [];
+              var rawKiri = Array.isArray(jod.kiri) ? jod.kiri : [];
+              var rawKanan = Array.isArray(jod.kanan) ? jod.kanan : [];
               var rowsMap = jod.jawaban || {};
-              var actualMap = {};
-              try { actualMap = JSON.parse(it.jawaban_siswa || '{}'); } catch (e) { actualMap = {}; }
-              if (!actualMap || typeof actualMap !== 'object') actualMap = {};
-
-              if (kiriList.length > 0 && kananList.length > 0) {
-                kiriList.forEach(function (kLabel, kIdx) {
-                  var rkKey = String(kIdx);
-                  var rowDiv = document.createElement('div');
-                  rowDiv.className = 'p-3 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3';
-                  var leftSpan = document.createElement('div');
-                  leftSpan.className = 'text-sm font-medium text-slate-900 min-w-0 flex-1';
-                  leftSpan.appendChild(document.createTextNode((kIdx + 1) + '. '));
-                  leftSpan.appendChild(cbt2RenderMathTextToFragment(String(kLabel || '')));
-                  var sel = document.createElement('select');
-                  sel.className = 'px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white';
-                  var optEmpty = document.createElement('option');
-                  optEmpty.value = '';
-                  optEmpty.textContent = '-- Pilih Pasangan --';
-                  sel.appendChild(optEmpty);
-                  kananList.forEach(function (rLabel, rIdx) {
-                    var opt = document.createElement('option');
-                    opt.value = String(rIdx);
-                    opt.textContent = String(rLabel || '');
-                    sel.appendChild(opt);
-                  });
-                  var curVal = Array.isArray(actualMap[rkKey]) && actualMap[rkKey].length ? String(actualMap[rkKey][0]) : '';
-                  sel.value = curVal;
-                  sel.addEventListener('change', function () {
-                    if (sel.value !== '') {
-                      actualMap[rkKey] = [sel.value];
-                    } else {
-                      delete actualMap[rkKey];
-                    }
-                    it.jawaban_siswa = JSON.stringify(actualMap);
-                    renderNav();
-                    saveAnswer(it);
-                  });
-                  rowDiv.appendChild(leftSpan);
-                  rowDiv.appendChild(sel);
-                  area.appendChild(rowDiv);
-                });
-              } else {
-                var rowKeys = Object.keys(rowsMap);
-                var allRightOpts = [];
-                rowKeys.forEach(function (rk) {
+              var hasArrays = rawKiri.length > 0 && rawKanan.length > 0;
+              var legacyKeys = !hasArrays ? Object.keys(rowsMap) : [];
+              var legacyRights = [];
+              if (!hasArrays) {
+                legacyKeys.forEach(function (rk) {
                   (rowsMap[rk] || []).forEach(function (rv) {
-                    if (allRightOpts.indexOf(rv) < 0) allRightOpts.push(rv);
+                    if (legacyRights.indexOf(rv) < 0) legacyRights.push(rv);
                   });
                 });
-                if (rowKeys.length === 0) {
-                  var emptyMsg = document.createElement('div');
-                  emptyMsg.className = 'text-xs text-slate-500';
-                  emptyMsg.textContent = 'Data pasangan menjodohkan belum tersedia.';
-                  area.appendChild(emptyMsg);
+              }
+
+              var kiriList = hasArrays ? rawKiri : legacyKeys;
+              var kananList = hasArrays ? rawKanan : legacyRights;
+
+              var rawActualMap = {};
+              try { rawActualMap = JSON.parse(it.jawaban_siswa || '{}'); } catch (e) { rawActualMap = {}; }
+              if (!rawActualMap || typeof rawActualMap !== 'object' || Array.isArray(rawActualMap)) rawActualMap = {};
+
+              if (kiriList.length === 0 || kananList.length === 0) {
+                jodohRuntime = null;
+                var emptyMsg = document.createElement('div');
+                emptyMsg.className = 'text-xs text-slate-500 p-3 rounded-lg border border-slate-200 bg-slate-50';
+                emptyMsg.textContent = 'Data pasangan menjodohkan belum tersedia.';
+                area.appendChild(emptyMsg);
+              } else {
+                var initIdxMap = {};
+                if (hasArrays) {
+                  initIdxMap = rawActualMap;
                 } else {
-                  rowKeys.forEach(function (rk, rIdx) {
-                    var rowDiv = document.createElement('div');
-                    rowDiv.className = 'p-3 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3';
-                    var leftSpan = document.createElement('div');
-                    leftSpan.className = 'text-sm font-medium text-slate-900 min-w-0 flex-1';
-                    leftSpan.appendChild(document.createTextNode((rIdx + 1) + '. '));
-                    leftSpan.appendChild(cbt2RenderMathTextToFragment(rk));
-                    var sel = document.createElement('select');
-                    sel.className = 'px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white';
-                    var optEmpty = document.createElement('option');
-                    optEmpty.value = '';
-                    optEmpty.textContent = '-- Pilih Pasangan --';
-                    sel.appendChild(optEmpty);
-                    allRightOpts.forEach(function (ro) {
-                      var opt = document.createElement('option');
-                      opt.value = ro;
-                      opt.textContent = ro;
-                      sel.appendChild(opt);
-                    });
-                    var curVal = Array.isArray(actualMap[rk]) && actualMap[rk].length ? actualMap[rk][0] : '';
-                    sel.value = curVal;
-                    sel.addEventListener('change', function () {
-                      if (sel.value) {
-                        actualMap[rk] = [sel.value];
-                      } else {
-                        delete actualMap[rk];
-                      }
-                      it.jawaban_siswa = JSON.stringify(actualMap);
-                      renderNav();
-                      saveAnswer(it);
-                    });
-                    rowDiv.appendChild(leftSpan);
-                    rowDiv.appendChild(sel);
-                    area.appendChild(rowDiv);
+                  legacyKeys.forEach(function (kl, kIdx) {
+                    var vals = Array.isArray(rawActualMap[kl]) ? rawActualMap[kl] : [];
+                    var mapped = vals.map(function (v) { return String(legacyRights.indexOf(v)); }).filter(function (s) { return s !== '-1'; });
+                    if (mapped.length > 0) initIdxMap[String(kIdx)] = mapped;
                   });
                 }
+
+                var allowMultiJ = String(jod.type || '1') === '2';
+                var jodohWrap = document.createElement('div');
+                jodohWrap.className = 'space-y-3';
+
+                var headerBar = document.createElement('div');
+                headerBar.className = 'flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 border border-slate-200 rounded-xl px-3 py-2';
+                var instr = document.createElement('div');
+                instr.className = 'text-xs text-slate-700 font-medium inline-flex items-center gap-1.5';
+                instr.textContent = allowMultiJ
+                  ? 'Tarik garis dari titik kiri ke titik kanan (bisa lebih dari satu garis) atau klik titik bergantian. Klik garis untuk memutus.'
+                  : 'Tarik garis dari titik kiri ke titik kanan atau klik titik bergantian. Klik garis untuk memutus.';
+                var resetBtn = document.createElement('button');
+                resetBtn.type = 'button';
+                resetBtn.className = 'px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg cursor-pointer shrink-0';
+                resetBtn.textContent = 'Reset Garis';
+                headerBar.appendChild(instr);
+                headerBar.appendChild(resetBtn);
+                jodohWrap.appendChild(headerBar);
+
+                var boardEl = document.createElement('div');
+                boardEl.className = 'relative grid grid-cols-2 gap-x-10 sm:gap-x-20 items-start select-none';
+                var svgEl = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svgEl.setAttribute('class', 'pointer-events-none absolute inset-0 w-full h-full overflow-visible z-10');
+                boardEl.appendChild(svgEl);
+
+                var leftCol = document.createElement('div');
+                leftCol.className = 'space-y-2.5 z-20';
+                var leftHdr = document.createElement('div');
+                leftHdr.className = 'text-[11px] font-bold uppercase tracking-wide text-slate-500 px-1';
+                leftHdr.textContent = 'Pernyataan';
+                leftCol.appendChild(leftHdr);
+                var leftRows = document.createElement('div');
+                leftRows.className = 'space-y-2.5';
+                leftCol.appendChild(leftRows);
+
+                var rightCol = document.createElement('div');
+                rightCol.className = 'space-y-2.5 z-20';
+                var rightHdr = document.createElement('div');
+                rightHdr.className = 'text-[11px] font-bold uppercase tracking-wide text-slate-500 px-1 text-right';
+                rightHdr.textContent = 'Pasangan';
+                rightCol.appendChild(rightHdr);
+                var rightRows = document.createElement('div');
+                rightRows.className = 'space-y-2.5';
+                rightCol.appendChild(rightRows);
+
+                boardEl.appendChild(leftCol);
+                boardEl.appendChild(rightCol);
+                jodohWrap.appendChild(boardEl);
+
+                var pickHint = document.createElement('div');
+                pickHint.className = 'hidden text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5';
+                jodohWrap.appendChild(pickHint);
+
+                area.appendChild(jodohWrap);
+
+                var stateObj = {
+                  boardEl: boardEl,
+                  svgEl: svgEl,
+                  idxMap: initIdxMap,
+                  drag: null,
+                  activePick: null,
+                  connect: function (kIdx, rIdx, isToggleClick) {
+                    var kKey = String(kIdx);
+                    var rKey = String(rIdx);
+                    var prev = Array.isArray(stateObj.idxMap[kKey]) ? stateObj.idxMap[kKey] : [];
+                    if (allowMultiJ) {
+                      if (isToggleClick && prev.indexOf(rKey) >= 0) {
+                        var flt = prev.filter(function (v) { return v !== rKey; });
+                        if (flt.length > 0) stateObj.idxMap[kKey] = flt;
+                        else delete stateObj.idxMap[kKey];
+                      } else if (prev.indexOf(rKey) < 0) {
+                        stateObj.idxMap[kKey] = prev.concat([rKey]);
+                      }
+                    } else {
+                      if (isToggleClick && prev.length === 1 && prev[0] === rKey) {
+                        delete stateObj.idxMap[kKey];
+                      } else {
+                        stateObj.idxMap[kKey] = [rKey];
+                      }
+                    }
+                    stateObj.activePick = null;
+                    stateObj.commit();
+                  },
+                  commit: function () {
+                    var saveObj = {};
+                    if (hasArrays) {
+                      saveObj = stateObj.idxMap;
+                    } else {
+                      Object.keys(stateObj.idxMap).forEach(function (kIdxStr) {
+                        var kl = legacyKeys[parseInt(kIdxStr, 10)];
+                        if (!kl) return;
+                        var vals = (stateObj.idxMap[kIdxStr] || [])
+                          .map(function (rIdxStr) { return legacyRights[parseInt(rIdxStr, 10)]; })
+                          .filter(function (v) { return typeof v === 'string'; });
+                        if (vals.length > 0) saveObj[kl] = vals;
+                      });
+                    }
+                    it.jawaban_siswa = JSON.stringify(saveObj);
+                    stateObj.rerender();
+                    renderNav();
+                    saveAnswer(it);
+                  },
+                  rerender: function () {
+                    leftRows.innerHTML = '';
+                    rightRows.innerHTML = '';
+
+                    if (stateObj.activePick) {
+                      pickHint.textContent = stateObj.activePick.side === 'left'
+                        ? ('Pernyataan #' + (stateObj.activePick.idx + 1) + ' dipilih — klik item pasangan di sisi kanan untuk menarik garis.')
+                        : ('Pasangan ' + String.fromCharCode(65 + (stateObj.activePick.idx % 26)) + ' dipilih — klik pernyataan di sisi kiri untuk menarik garis.');
+                      pickHint.classList.remove('hidden');
+                    } else {
+                      pickHint.classList.add('hidden');
+                    }
+
+                    var rightColors = {};
+                    kiriList.forEach(function (_, kIdx) {
+                      var arr = Array.isArray(stateObj.idxMap[String(kIdx)]) ? stateObj.idxMap[String(kIdx)] : [];
+                      arr.forEach(function (rStr) {
+                        if (!rightColors[rStr]) rightColors[rStr] = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+                      });
+                    });
+
+                    function startDragDot(ev, side, idx, dotBtn) {
+                      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+                      ev.preventDefault();
+                      var br = boardEl.getBoundingClientRect();
+                      var dr = dotBtn.getBoundingClientRect();
+                      stateObj.drag = {
+                        fromSide: side,
+                        fromIdx: idx,
+                        startX: dr.left + dr.width / 2 - br.left,
+                        startY: dr.top + dr.height / 2 - br.top,
+                        curX: ev.clientX - br.left,
+                        curY: ev.clientY - br.top,
+                        moved: false
+                      };
+                    }
+
+                    kiriList.forEach(function (kLabel, kIdx) {
+                      var color = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+                      var isLinked = Array.isArray(stateObj.idxMap[String(kIdx)]) && stateObj.idxMap[String(kIdx)].length > 0;
+                      var isPicked = stateObj.activePick && stateObj.activePick.side === 'left' && stateObj.activePick.idx === kIdx;
+
+                      var card = document.createElement('div');
+                      card.setAttribute('data-exam-side', 'left');
+                      card.setAttribute('data-exam-idx', String(kIdx));
+                      card.style.touchAction = 'none';
+                      card.style.borderColor = (isPicked || isLinked) ? color : '#e2e8f0';
+                      card.className = 'rounded-xl border bg-white p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 transition-all ' + (isPicked ? 'ring-2 ring-teal-500/40' : 'hover:border-slate-300');
+
+                      var body = document.createElement('div');
+                      body.className = 'min-w-0 flex-1 space-y-1';
+                      var topRow = document.createElement('div');
+                      topRow.className = 'flex items-center justify-between gap-1';
+                      var badge = document.createElement('span');
+                      badge.className = 'inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-mono font-bold text-white shrink-0';
+                      badge.style.backgroundColor = color;
+                      badge.textContent = String(kIdx + 1);
+                      topRow.appendChild(badge);
+                      if (isLinked) {
+                        var cutBtn = document.createElement('button');
+                        cutBtn.type = 'button';
+                        cutBtn.className = 'px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 hover:bg-rose-50 rounded cursor-pointer';
+                        cutBtn.textContent = 'Putus';
+                        cutBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+                        cutBtn.addEventListener('click', function (e) {
+                          e.stopPropagation();
+                          delete stateObj.idxMap[String(kIdx)];
+                          stateObj.commit();
+                        });
+                        topRow.appendChild(cutBtn);
+                      }
+                      var lbl = document.createElement('div');
+                      lbl.className = 'text-xs sm:text-sm font-medium text-slate-900 leading-snug break-words';
+                      lbl.appendChild(cbt2RenderMathTextToFragment(String(kLabel || '')));
+                      body.appendChild(topRow);
+                      body.appendChild(lbl);
+
+                      var dot = document.createElement('button');
+                      dot.type = 'button';
+                      dot.setAttribute('data-exam-dot', 'left');
+                      dot.setAttribute('data-exam-side', 'left');
+                      dot.setAttribute('data-exam-idx', String(kIdx));
+                      dot.style.touchAction = 'none';
+                      dot.style.borderColor = color;
+                      dot.style.backgroundColor = (isLinked || isPicked) ? color : '#ffffff';
+                      dot.className = 'w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-crosshair';
+                      var inner = document.createElement('span');
+                      inner.className = 'w-2 h-2 rounded-full ' + ((isLinked || isPicked) ? 'bg-white' : 'bg-slate-300');
+                      dot.appendChild(inner);
+
+                      dot.addEventListener('pointerdown', function (e) {
+                        e.stopPropagation();
+                        startDragDot(e, 'left', kIdx, dot);
+                      });
+                      card.addEventListener('pointerdown', function (e) {
+                        startDragDot(e, 'left', kIdx, dot);
+                      });
+
+                      card.appendChild(body);
+                      card.appendChild(dot);
+                      leftRows.appendChild(card);
+                    });
+
+                    kananList.forEach(function (rLabel, rIdx) {
+                      var matchedColor = rightColors[String(rIdx)] || '';
+                      var isPicked = stateObj.activePick && stateObj.activePick.side === 'right' && stateObj.activePick.idx === rIdx;
+
+                      var card = document.createElement('div');
+                      card.setAttribute('data-exam-side', 'right');
+                      card.setAttribute('data-exam-idx', String(rIdx));
+                      card.style.touchAction = 'none';
+                      card.style.borderColor = isPicked ? '#0d9488' : (matchedColor || '#e2e8f0');
+                      card.className = 'rounded-xl border bg-white p-2.5 sm:p-3 shadow-xs flex items-center justify-between gap-2 transition-all ' + (isPicked ? 'ring-2 ring-teal-500/40' : 'hover:border-slate-300');
+
+                      var dot = document.createElement('button');
+                      dot.type = 'button';
+                      dot.setAttribute('data-exam-dot', 'right');
+                      dot.setAttribute('data-exam-side', 'right');
+                      dot.setAttribute('data-exam-idx', String(rIdx));
+                      dot.style.touchAction = 'none';
+                      dot.style.borderColor = matchedColor || '#0d9488';
+                      dot.style.backgroundColor = (matchedColor || isPicked) ? (matchedColor || '#0d9488') : '#ffffff';
+                      dot.className = 'w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-crosshair';
+                      var inner = document.createElement('span');
+                      inner.className = 'w-2 h-2 rounded-full ' + ((matchedColor || isPicked) ? 'bg-white' : 'bg-slate-300');
+                      dot.appendChild(inner);
+
+                      var body = document.createElement('div');
+                      body.className = 'min-w-0 flex-1 space-y-1';
+                      var badge = document.createElement('span');
+                      badge.className = 'inline-flex items-center justify-center px-1.5 h-5 rounded-md text-[10px] font-mono font-bold bg-slate-100 text-slate-700';
+                      badge.textContent = String.fromCharCode(65 + (rIdx % 26));
+                      var lbl = document.createElement('div');
+                      lbl.className = 'text-xs sm:text-sm font-medium text-slate-900 leading-snug break-words';
+                      lbl.appendChild(cbt2RenderMathTextToFragment(String(rLabel || '')));
+                      body.appendChild(badge);
+                      body.appendChild(lbl);
+
+                      dot.addEventListener('pointerdown', function (e) {
+                        e.stopPropagation();
+                        startDragDot(e, 'right', rIdx, dot);
+                      });
+                      card.addEventListener('pointerdown', function (e) {
+                        startDragDot(e, 'right', rIdx, dot);
+                      });
+
+                      card.appendChild(dot);
+                      card.appendChild(body);
+                      rightRows.appendChild(card);
+                    });
+
+                    cbt2RenderMathInEl(boardEl);
+                    window.requestAnimationFrame(redrawExamJodohSvg);
+                  }
+                };
+
+                resetBtn.addEventListener('click', function () {
+                  stateObj.idxMap = {};
+                  stateObj.activePick = null;
+                  stateObj.commit();
+                });
+
+                jodohRuntime = stateObj;
+                stateObj.rerender();
               }
             } else if (jType === 4) {
               var inp = document.createElement('input');

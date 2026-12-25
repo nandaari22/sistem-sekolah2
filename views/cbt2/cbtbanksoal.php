@@ -465,11 +465,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $cbt2IsStaff) {
         if ($bankId > 0 && ($soalText !== '' || $fileImg !== null)) {
             $bankObj = $cbt2BankMap[(string)$bankId] ?? [];
             $mapelId = (int)($bankObj['bank_mapel_id'] ?? 0);
-            $opsiA = cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_a'] ?? '')));
-            $opsiB = cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_b'] ?? '')));
-            $opsiC = cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_c'] ?? '')));
-            $opsiD = cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_d'] ?? '')));
-            $opsiE = cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_e'] ?? '')));
+            $isOpsiJenis = in_array($jenis, [1, 2], true);
+            $opsiA = $isOpsiJenis ? cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_a'] ?? ''))) : '';
+            $opsiB = $isOpsiJenis ? cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_b'] ?? ''))) : '';
+            $opsiC = $isOpsiJenis ? cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_c'] ?? ''))) : '';
+            $opsiD = $isOpsiJenis ? cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_d'] ?? ''))) : '';
+            $opsiE = $isOpsiJenis ? cbt2SanitizeQuestionHtml(trim((string)($_POST['opsi_e'] ?? ''))) : '';
+            if (!$isOpsiJenis) {
+                $fileA = null;
+                $fileB = null;
+                $fileC = null;
+                $fileD = null;
+                $fileE = null;
+            }
 
             $jawaban = '';
             if ($jenis === 1) {
@@ -479,20 +487,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $cbt2IsStaff) {
                 $cleanK = array_values(array_unique(array_map(static fn($x): string => strtoupper(trim((string)$x)), $rawK)));
                 $jawaban = (string)json_encode(count($cleanK) > 0 ? $cleanK : ['A']);
             } elseif ($jenis === 3) {
-                $lefts = is_array($_POST['jodoh_left'] ?? null) ? $_POST['jodoh_left'] : [];
-                $rights = is_array($_POST['jodoh_right'] ?? null) ? $_POST['jodoh_right'] : [];
+                $lefts = is_array($_POST['jodoh_left'] ?? null) ? array_values($_POST['jodoh_left']) : [];
+                $rights = is_array($_POST['jodoh_right'] ?? null) ? array_values($_POST['jodoh_right']) : [];
                 $kiriArr = [];
                 $kananArr = [];
-                $jMap = [];
-                $idxP = 0;
-                foreach ($lefts as $rawIdx => $lVal) {
+                $leftIndexMap = [];
+                $rightIndexMap = [];
+                foreach ($lefts as $oldIdx => $lVal) {
                     $lk = trim((string)$lVal);
-                    $rk = trim((string)($rights[$rawIdx] ?? ''));
-                    if ($lk !== '' || $rk !== '') {
-                        $kiriArr[] = $lk !== '' ? $lk : ('Pernyataan ' . ($idxP + 1));
-                        $kananArr[] = $rk !== '' ? $rk : ('Pasangan ' . ($idxP + 1));
+                    if ($lk !== '') {
+                        $leftIndexMap[(string)$oldIdx] = (string)count($kiriArr);
+                        $kiriArr[] = $lk;
+                    }
+                }
+                foreach ($rights as $oldIdx => $rVal) {
+                    $rk = trim((string)$rVal);
+                    if ($rk !== '') {
+                        $rightIndexMap[(string)$oldIdx] = (string)count($kananArr);
+                        $kananArr[] = $rk;
+                    }
+                }
+                $jMap = [];
+                $rawMapDecoded = json_decode((string)($_POST['jodoh_map_json'] ?? ''), true);
+                if (is_array($rawMapDecoded)) {
+                    foreach ($rawMapDecoded as $oldK => $targets) {
+                        $newK = $leftIndexMap[(string)$oldK] ?? null;
+                        if ($newK === null || !is_array($targets)) {
+                            continue;
+                        }
+                        $mappedTargets = [];
+                        foreach ($targets as $oldR) {
+                            $newR = $rightIndexMap[(string)$oldR] ?? null;
+                            if ($newR !== null && !in_array($newR, $mappedTargets, true)) {
+                                $mappedTargets[] = $newR;
+                            }
+                        }
+                        if (count($mappedTargets) > 0) {
+                            $jMap[$newK] = $mappedTargets;
+                        }
+                    }
+                } elseif (count($kiriArr) > 0 && count($kananArr) > 0) {
+                    $pairCount = min(count($kiriArr), count($kananArr));
+                    for ($idxP = 0; $idxP < $pairCount; $idxP++) {
                         $jMap[(string)$idxP] = [(string)$idxP];
-                        $idxP++;
                     }
                 }
                 $jawaban = (string)json_encode([
@@ -1194,12 +1231,11 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
               </div>
             </div>
 
-            <div id="cbt2ModalOpsiWrap" class="space-y-2.5 p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl">
+            <div id="cbt2ModalOpsiWrap" class="<?= !in_array($edJ, [1, 2], true) ? 'hidden ' : '' ?>space-y-2.5 p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl">
               <div class="flex flex-wrap items-center justify-between gap-1">
                 <div id="cbt2ModalOpsiLabel" class="text-xs font-semibold text-slate-800">
-                  Opsi Pilihan A–E, Gambar &amp; Kunci Jawaban
+                  <?= $edJ === 2 ? 'Opsi Pilihan A–E, Gambar &amp; Centang Semua Kunci Benar' : 'Opsi Pilihan A–E, Gambar &amp; Kunci Jawaban' ?>
                 </div>
-                <span id="cbt2ModalOpsiHint" class="hidden text-[11px] text-slate-500">Tersedia di semua kategori soal</span>
               </div>
               <?php foreach (['A', 'B', 'C', 'D', 'E'] as $optL):
                 $low = strtolower($optL);
@@ -1248,10 +1284,51 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
               <?php endforeach; ?>
             </div>
 
-            <div id="cbt2ModalJodohWrap" class="hidden p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl space-y-2">
-              <div class="text-xs font-semibold text-amber-900">Pasangan Pernyataan (Kiri &#8596; Kanan)</div>
-              <div id="cbt2JodohRows" class="space-y-2"></div>
-              <button type="button" id="cbt2AddJodohRowBtn" class="text-xs text-amber-800 hover:text-amber-950 font-semibold cursor-pointer">+ Tambah Baris Pasangan</button>
+            <div id="cbt2ModalJodohWrap" class="<?= $edJ === 3 ? '' : 'hidden ' ?>p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl space-y-3">
+              <input type="hidden" name="jodoh_map_json" id="cbt2JodohMapInput" value="{}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="space-y-0.5">
+                  <div class="text-xs font-bold text-amber-900 inline-flex items-center gap-1.5">
+                    <i data-lucide="link-2" class="w-3.5 h-3.5 text-teal-600"></i>
+                    <span>Pasangan Pernyataan &amp; Tarik Garis Kunci Jawaban</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500">
+                    Tarik garis dari titik kiri ke titik kanan atau klik titik bergantian. Klik garis untuk memutus.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" id="cbt2JodohStraightBtn" class="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-amber-50 text-amber-800 border border-amber-300 rounded-lg inline-flex items-center gap-1 cursor-pointer">
+                    <i data-lucide="link-2" class="w-3 h-3"></i>
+                    <span>Hubungkan 1&#8596;1</span>
+                  </button>
+                  <button type="button" id="cbt2JodohResetBtn" class="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg inline-flex items-center gap-1 cursor-pointer">
+                    <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                    <span>Reset Garis</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="cbt2JodohBoard" data-init-jodoh="<?= e($edJ === 3 && $editingSoal !== null ? (string)($editingSoal['jawaban'] ?? '{}') : '') ?>" class="relative grid grid-cols-2 gap-x-10 sm:gap-x-20 items-start select-none">
+                <svg id="cbt2JodohSvg" class="pointer-events-none absolute inset-0 w-full h-full overflow-visible z-10"></svg>
+
+                <div class="space-y-2 z-20">
+                  <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500 px-1">Pernyataan Kiri</div>
+                  <div id="cbt2JodohLeftRows" class="space-y-2"></div>
+                  <button type="button" id="cbt2AddJodohLeftBtn" class="w-full py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 bg-white border border-dashed border-amber-300 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer">
+                    + Tambah Kiri
+                  </button>
+                </div>
+
+                <div class="space-y-2 z-20">
+                  <div class="text-[11px] font-bold uppercase tracking-wide text-slate-500 px-1 text-right">Pasangan Kanan</div>
+                  <div id="cbt2JodohRightRows" class="space-y-2"></div>
+                  <button type="button" id="cbt2AddJodohRightBtn" class="w-full py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 bg-white border border-dashed border-amber-300 rounded-xl inline-flex items-center justify-center gap-1 cursor-pointer">
+                    + Tambah Kanan
+                  </button>
+                </div>
+              </div>
+
+              <div id="cbt2JodohPickHint" class="hidden text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5"></div>
             </div>
 
             <div id="cbt2ModalKeyWrap" class="hidden space-y-1.5">
@@ -2610,11 +2687,9 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
       });
     });
 
-    // Soal Create/Edit Modal helpers
+    // Soal Create/Edit Modal helpers + Interactive Tarik Garis Menjodohkan Editor
     var soalModal = document.getElementById('cbt2SoalModal');
     var jenisSelect = document.getElementById('cbt2SoalJenisSelect');
-    var jodohRowsEl = document.getElementById('cbt2JodohRows');
-    var addJodohBtn = document.getElementById('cbt2AddJodohRowBtn');
     var openCreateBtn = document.getElementById('cbt2OpenCreateSoalBtn');
     var soalTextEl = document.getElementById('cbt2SoalTextInput');
 
@@ -2624,43 +2699,434 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
       });
     }
 
-    function appendJodohRow(leftVal, rightVal) {
-      if (!jodohRowsEl) return;
-      var row = document.createElement('div');
-      row.className = 'cbt2-jodoh-row grid grid-cols-1 sm:grid-cols-11 gap-2 items-center';
-      row.innerHTML =
-        '<input type="text" name="jodoh_left[]" placeholder="Pernyataan kiri..." class="sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-lg outline-none focus:border-amber-500">' +
-        '<div class="hidden sm:flex justify-center text-amber-600 font-bold text-xs">&#8594;</div>' +
-        '<input type="text" name="jodoh_right[]" placeholder="Pasangan kanan..." class="sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-lg outline-none focus:border-amber-500">';
-      var inputs = row.querySelectorAll('input');
-      if (inputs[0]) inputs[0].value = leftVal || '';
-      if (inputs[1]) inputs[1].value = rightVal || '';
-      jodohRowsEl.appendChild(row);
-    }
+    var JODOH_COLORS = ['#0d9488', '#4f46e5', '#d97706', '#e11d48', '#0284c7', '#7c3aed', '#059669', '#db2777'];
+    var jodohBoardEl = document.getElementById('cbt2JodohBoard');
+    var jodohSvgEl = document.getElementById('cbt2JodohSvg');
+    var jodohLeftRowsEl = document.getElementById('cbt2JodohLeftRows');
+    var jodohRightRowsEl = document.getElementById('cbt2JodohRightRows');
+    var jodohMapInput = document.getElementById('cbt2JodohMapInput');
+    var jodohPickHintEl = document.getElementById('cbt2JodohPickHint');
+    var addJodohLeftBtn = document.getElementById('cbt2AddJodohLeftBtn');
+    var addJodohRightBtn = document.getElementById('cbt2AddJodohRightBtn');
+    var straightJodohBtn = document.getElementById('cbt2JodohStraightBtn');
+    var resetJodohBtn = document.getElementById('cbt2JodohResetBtn');
 
-    function ensureJodohRows(pairs) {
-      if (!jodohRowsEl) return;
-      jodohRowsEl.innerHTML = '';
-      if (Array.isArray(pairs) && pairs.length > 0) {
-        pairs.forEach(function (p) { appendJodohRow(p[0], p[1]); });
-      } else {
-        appendJodohRow('', '');
-        appendJodohRow('', '');
+    var jodohState = {
+      kiri: ['Pernyataan 1', 'Pernyataan 2'],
+      kanan: ['Pasangan A', 'Pasangan B'],
+      map: { '0': ['0'], '1': ['1'] },
+      activePick: null,
+      drag: null
+    };
+
+    function syncJodohMapInput() {
+      if (jodohMapInput) {
+        jodohMapInput.value = JSON.stringify(jodohState.map || {});
+      }
+      if (jodohPickHintEl) {
+        if (jodohState.activePick) {
+          jodohPickHintEl.textContent = jodohState.activePick.side === 'left'
+            ? ('Pernyataan #' + (jodohState.activePick.idx + 1) + ' dipilih — klik pasangan kanan untuk menarik garis.')
+            : ('Pasangan ' + String.fromCharCode(65 + (jodohState.activePick.idx % 26)) + ' dipilih — klik pernyataan kiri untuk menarik garis.');
+          jodohPickHintEl.classList.remove('hidden');
+        } else {
+          jodohPickHintEl.classList.add('hidden');
+        }
       }
     }
 
-    if (addJodohBtn) {
-      addJodohBtn.addEventListener('click', function () {
-        appendJodohRow('', '');
+    function drawJodohSvg() {
+      if (!jodohBoardEl || !jodohSvgEl) return;
+      var br = jodohBoardEl.getBoundingClientRect();
+      if (br.width <= 0 || br.height <= 0) return;
+      jodohSvgEl.setAttribute('viewBox', '0 0 ' + br.width + ' ' + br.height);
+      jodohSvgEl.setAttribute('width', String(br.width));
+      jodohSvgEl.setAttribute('height', String(br.height));
+      while (jodohSvgEl.firstChild) jodohSvgEl.removeChild(jodohSvgEl.firstChild);
+
+      var ns = 'http://www.w3.org/2000/svg';
+      var leftDots = jodohBoardEl.querySelectorAll('[data-ed-dot="left"]');
+      var rightDots = jodohBoardEl.querySelectorAll('[data-ed-dot="right"]');
+
+      Object.keys(jodohState.map || {}).forEach(function (kStr) {
+        var kIdx = parseInt(kStr, 10);
+        var lDot = leftDots[kIdx];
+        if (!lDot) return;
+        var lr = lDot.getBoundingClientRect();
+        var x1 = lr.left + lr.width / 2 - br.left;
+        var y1 = lr.top + lr.height / 2 - br.top;
+        var targets = Array.isArray(jodohState.map[kStr]) ? jodohState.map[kStr] : [];
+        var color = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+
+        targets.forEach(function (rStr) {
+          var rIdx = parseInt(rStr, 10);
+          var rDot = rightDots[rIdx];
+          if (!rDot) return;
+          var rr = rDot.getBoundingClientRect();
+          var x2 = rr.left + rr.width / 2 - br.left;
+          var y2 = rr.top + rr.height / 2 - br.top;
+          var dx = Math.max(28, Math.abs(x2 - x1) * 0.5);
+          var d = 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + dx) + ' ' + y1 + ', ' + (x2 - dx) + ' ' + y2 + ', ' + x2 + ' ' + y2;
+
+          var hit = document.createElementNS(ns, 'path');
+          hit.setAttribute('d', d);
+          hit.setAttribute('fill', 'none');
+          hit.setAttribute('stroke', 'transparent');
+          hit.setAttribute('stroke-width', '14');
+          hit.setAttribute('stroke-linecap', 'round');
+          hit.style.pointerEvents = jodohState.drag ? 'none' : 'stroke';
+          hit.style.cursor = 'pointer';
+          hit.addEventListener('click', function () {
+            delete jodohState.map[kStr];
+            renderJodohBoard();
+          });
+
+          var vis = document.createElementNS(ns, 'path');
+          vis.setAttribute('d', d);
+          vis.setAttribute('fill', 'none');
+          vis.setAttribute('stroke', color);
+          vis.setAttribute('stroke-width', '3');
+          vis.setAttribute('stroke-linecap', 'round');
+
+          var c1 = document.createElementNS(ns, 'circle');
+          c1.setAttribute('cx', String(x1));
+          c1.setAttribute('cy', String(y1));
+          c1.setAttribute('r', '4');
+          c1.setAttribute('fill', color);
+
+          var c2 = document.createElementNS(ns, 'circle');
+          c2.setAttribute('cx', String(x2));
+          c2.setAttribute('cy', String(y2));
+          c2.setAttribute('r', '4');
+          c2.setAttribute('fill', color);
+
+          jodohSvgEl.appendChild(hit);
+          jodohSvgEl.appendChild(vis);
+          jodohSvgEl.appendChild(c1);
+          jodohSvgEl.appendChild(c2);
+        });
+      });
+
+      if (jodohState.drag && jodohState.drag.moved) {
+        var ds = jodohState.drag;
+        var dxP = Math.max(24, Math.abs(ds.curX - ds.startX) * 0.45);
+        var dP = ds.fromSide === 'left'
+          ? 'M ' + ds.startX + ' ' + ds.startY + ' C ' + (ds.startX + dxP) + ' ' + ds.startY + ', ' + (ds.curX - dxP) + ' ' + ds.curY + ', ' + ds.curX + ' ' + ds.curY
+          : 'M ' + ds.startX + ' ' + ds.startY + ' C ' + (ds.startX - dxP) + ' ' + ds.startY + ', ' + (ds.curX + dxP) + ' ' + ds.curY + ', ' + ds.curX + ' ' + ds.curY;
+        var prevPath = document.createElementNS(ns, 'path');
+        prevPath.setAttribute('d', dP);
+        prevPath.setAttribute('fill', 'none');
+        prevPath.setAttribute('stroke', ds.fromSide === 'left' ? JODOH_COLORS[ds.fromIdx % JODOH_COLORS.length] : '#0d9488');
+        prevPath.setAttribute('stroke-width', '3');
+        prevPath.setAttribute('stroke-dasharray', '6 4');
+        prevPath.setAttribute('stroke-linecap', 'round');
+        jodohSvgEl.appendChild(prevPath);
+      }
+    }
+
+    function connectJodohPair(kIdx, rIdx) {
+      var kKey = String(kIdx);
+      var rKey = String(rIdx);
+      var cur = jodohState.map[kKey];
+      if (Array.isArray(cur) && cur.length === 1 && cur[0] === rKey) {
+        delete jodohState.map[kKey];
+      } else {
+        jodohState.map[kKey] = [rKey];
+      }
+      jodohState.activePick = null;
+      renderJodohBoard();
+    }
+
+    function startEditorJodohDrag(ev, side, idx, dotEl) {
+      if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+      ev.preventDefault();
+      if (!jodohBoardEl || !dotEl) return;
+      var br = jodohBoardEl.getBoundingClientRect();
+      var dr = dotEl.getBoundingClientRect();
+      jodohState.drag = {
+        fromSide: side,
+        fromIdx: idx,
+        startX: dr.left + dr.width / 2 - br.left,
+        startY: dr.top + dr.height / 2 - br.top,
+        curX: ev.clientX - br.left,
+        curY: ev.clientY - br.top,
+        moved: false
+      };
+    }
+
+    window.addEventListener('pointermove', function (ev) {
+      if (!jodohState.drag || !jodohBoardEl) return;
+      var br = jodohBoardEl.getBoundingClientRect();
+      var cx = ev.clientX - br.left;
+      var cy = ev.clientY - br.top;
+      var dist = Math.hypot(cx - jodohState.drag.startX, cy - jodohState.drag.startY);
+      jodohState.drag.curX = cx;
+      jodohState.drag.curY = cy;
+      if (dist > 6) jodohState.drag.moved = true;
+      drawJodohSvg();
+    });
+
+    window.addEventListener('pointerup', function (ev) {
+      var ds = jodohState.drag;
+      if (!ds) return;
+      jodohState.drag = null;
+      if (!ds.moved) {
+        if (!jodohState.activePick) {
+          jodohState.activePick = { side: ds.fromSide, idx: ds.fromIdx };
+        } else if (jodohState.activePick.side === ds.fromSide && jodohState.activePick.idx === ds.fromIdx) {
+          jodohState.activePick = null;
+        } else if (jodohState.activePick.side === ds.fromSide) {
+          jodohState.activePick = { side: ds.fromSide, idx: ds.fromIdx };
+        } else {
+          var kI = ds.fromSide === 'left' ? ds.fromIdx : jodohState.activePick.idx;
+          var rI = ds.fromSide === 'right' ? ds.fromIdx : jodohState.activePick.idx;
+          connectJodohPair(kI, rI);
+          return;
+        }
+        renderJodohBoard();
+        return;
+      }
+      var under = document.elementFromPoint(ev.clientX, ev.clientY);
+      var targetEl = under && under.closest ? under.closest('[data-ed-side][data-ed-idx]') : null;
+      if (targetEl) {
+        var tSide = targetEl.getAttribute('data-ed-side');
+        var tIdx = parseInt(targetEl.getAttribute('data-ed-idx') || '-1', 10);
+        if (tSide && tSide !== ds.fromSide && tIdx >= 0) {
+          var kIdx = ds.fromSide === 'left' ? ds.fromIdx : tIdx;
+          var rIdx = ds.fromSide === 'right' ? ds.fromIdx : tIdx;
+          jodohState.map[String(kIdx)] = [String(rIdx)];
+          jodohState.activePick = null;
+          renderJodohBoard();
+          return;
+        }
+      }
+      drawJodohSvg();
+    });
+
+    function renderJodohBoard() {
+      if (!jodohLeftRowsEl || !jodohRightRowsEl) return;
+      jodohLeftRowsEl.innerHTML = '';
+      jodohRightRowsEl.innerHTML = '';
+
+      var rightMatchColors = {};
+      jodohState.kiri.forEach(function (_, kIdx) {
+        var arr = Array.isArray(jodohState.map[String(kIdx)]) ? jodohState.map[String(kIdx)] : [];
+        arr.forEach(function (rStr) {
+          if (!rightMatchColors[rStr]) {
+            rightMatchColors[rStr] = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+          }
+        });
+      });
+
+      jodohState.kiri.forEach(function (val, kIdx) {
+        var color = JODOH_COLORS[kIdx % JODOH_COLORS.length];
+        var isLinked = Array.isArray(jodohState.map[String(kIdx)]) && jodohState.map[String(kIdx)].length > 0;
+        var isPicked = jodohState.activePick && jodohState.activePick.side === 'left' && jodohState.activePick.idx === kIdx;
+
+        var card = document.createElement('div');
+        card.setAttribute('data-ed-side', 'left');
+        card.setAttribute('data-ed-idx', String(kIdx));
+        card.className = 'rounded-xl border bg-white p-2 shadow-xs flex items-center justify-between gap-2 transition-all ' + (isPicked ? 'ring-2 ring-teal-500/40' : '');
+        card.style.borderColor = (isPicked || isLinked) ? color : '#e2e8f0';
+
+        var body = document.createElement('div');
+        body.className = 'min-w-0 flex-1 space-y-1';
+        var topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between gap-1';
+        var numBadge = document.createElement('span');
+        numBadge.className = 'inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-mono font-bold text-white shrink-0';
+        numBadge.style.backgroundColor = color;
+        numBadge.textContent = String(kIdx + 1);
+        topRow.appendChild(numBadge);
+
+        var btns = document.createElement('div');
+        btns.className = 'flex items-center gap-1';
+        if (jodohState.kiri.length > 1) {
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:bg-rose-50 rounded cursor-pointer';
+          delBtn.textContent = 'Hapus';
+          delBtn.addEventListener('click', function () {
+            jodohState.kiri.splice(kIdx, 1);
+            var nextMap = {};
+            Object.keys(jodohState.map).forEach(function (ks) {
+              var kn = parseInt(ks, 10);
+              if (kn === kIdx) return;
+              var shifted = kn > kIdx ? kn - 1 : kn;
+              nextMap[String(shifted)] = jodohState.map[ks];
+            });
+            jodohState.map = nextMap;
+            jodohState.activePick = null;
+            renderJodohBoard();
+          });
+          btns.appendChild(delBtn);
+        }
+        topRow.appendChild(btns);
+
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.name = 'jodoh_left[]';
+        inp.value = val || '';
+        inp.placeholder = 'Pernyataan ' + (kIdx + 1) + '...';
+        inp.className = 'w-full px-2.5 py-1.5 text-xs bg-slate-50 focus:bg-white border border-slate-200 focus:border-amber-400 rounded-lg outline-none';
+        inp.addEventListener('input', function () {
+          jodohState.kiri[kIdx] = inp.value;
+        });
+
+        body.appendChild(topRow);
+        body.appendChild(inp);
+
+        var dot = document.createElement('button');
+        dot.type = 'button';
+        dot.setAttribute('data-ed-dot', 'left');
+        dot.setAttribute('data-ed-side', 'left');
+        dot.setAttribute('data-ed-idx', String(kIdx));
+        dot.title = 'Tarik garis atau klik untuk menghubungkan';
+        dot.style.touchAction = 'none';
+        dot.style.borderColor = color;
+        dot.style.backgroundColor = (isLinked || isPicked) ? color : '#ffffff';
+        dot.className = 'w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-crosshair';
+        var innerDot = document.createElement('span');
+        innerDot.className = 'w-2 h-2 rounded-full ' + ((isLinked || isPicked) ? 'bg-white' : 'bg-slate-300');
+        dot.appendChild(innerDot);
+        dot.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          startEditorJodohDrag(e, 'left', kIdx, dot);
+        });
+
+        card.appendChild(body);
+        card.appendChild(dot);
+        jodohLeftRowsEl.appendChild(card);
+      });
+
+      jodohState.kanan.forEach(function (val, rIdx) {
+        var matchedColor = rightMatchColors[String(rIdx)] || '';
+        var isPicked = jodohState.activePick && jodohState.activePick.side === 'right' && jodohState.activePick.idx === rIdx;
+
+        var card = document.createElement('div');
+        card.setAttribute('data-ed-side', 'right');
+        card.setAttribute('data-ed-idx', String(rIdx));
+        card.className = 'rounded-xl border bg-white p-2 shadow-xs flex items-center justify-between gap-2 transition-all ' + (isPicked ? 'ring-2 ring-teal-500/40' : '');
+        card.style.borderColor = isPicked ? '#0d9488' : (matchedColor || '#e2e8f0');
+
+        var dot = document.createElement('button');
+        dot.type = 'button';
+        dot.setAttribute('data-ed-dot', 'right');
+        dot.setAttribute('data-ed-side', 'right');
+        dot.setAttribute('data-ed-idx', String(rIdx));
+        dot.title = 'Tarik atau klik untuk memasangkan';
+        dot.style.touchAction = 'none';
+        dot.style.borderColor = matchedColor || '#0d9488';
+        dot.style.backgroundColor = (matchedColor || isPicked) ? (matchedColor || '#0d9488') : '#ffffff';
+        dot.className = 'w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center shadow-xs hover:scale-110 transition-transform cursor-crosshair';
+        var innerDot = document.createElement('span');
+        innerDot.className = 'w-2 h-2 rounded-full ' + ((matchedColor || isPicked) ? 'bg-white' : 'bg-slate-300');
+        dot.appendChild(innerDot);
+        dot.addEventListener('pointerdown', function (e) {
+          e.stopPropagation();
+          startEditorJodohDrag(e, 'right', rIdx, dot);
+        });
+
+        var body = document.createElement('div');
+        body.className = 'min-w-0 flex-1 space-y-1';
+        var topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between gap-1';
+        var letterBadge = document.createElement('span');
+        letterBadge.className = 'inline-flex items-center justify-center px-1.5 h-5 rounded-md text-[10px] font-mono font-bold bg-slate-100 text-slate-700 shrink-0';
+        letterBadge.textContent = String.fromCharCode(65 + (rIdx % 26));
+        topRow.appendChild(letterBadge);
+
+        if (jodohState.kanan.length > 1) {
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'px-1.5 py-0.5 text-[10px] font-bold text-rose-600 hover:bg-rose-50 rounded cursor-pointer';
+          delBtn.textContent = 'Hapus';
+          delBtn.addEventListener('click', function () {
+            jodohState.kanan.splice(rIdx, 1);
+            var nextMap = {};
+            Object.keys(jodohState.map).forEach(function (ks) {
+              var arr = Array.isArray(jodohState.map[ks]) ? jodohState.map[ks] : [];
+              var shifted = arr.map(function (rs) { return parseInt(rs, 10); })
+                .filter(function (rn) { return !isNaN(rn) && rn !== rIdx; })
+                .map(function (rn) { return String(rn > rIdx ? rn - 1 : rn); });
+              if (shifted.length > 0) nextMap[ks] = shifted;
+            });
+            jodohState.map = nextMap;
+            jodohState.activePick = null;
+            renderJodohBoard();
+          });
+          topRow.appendChild(delBtn);
+        }
+
+        var inp = document.createElement('input');
+        inp.type = 'text';
+        inp.name = 'jodoh_right[]';
+        inp.value = val || '';
+        inp.placeholder = 'Pasangan ' + String.fromCharCode(65 + (rIdx % 26)) + '...';
+        inp.className = 'w-full px-2.5 py-1.5 text-xs bg-slate-50 focus:bg-white border border-slate-200 focus:border-amber-400 rounded-lg outline-none';
+        inp.addEventListener('input', function () {
+          jodohState.kanan[rIdx] = inp.value;
+        });
+
+        body.appendChild(topRow);
+        body.appendChild(inp);
+
+        card.appendChild(dot);
+        card.appendChild(body);
+        jodohRightRowsEl.appendChild(card);
+      });
+
+      syncJodohMapInput();
+      window.requestAnimationFrame(drawJodohSvg);
+    }
+
+    function ensureJodohState(kiriArr, kananArr, mapObj) {
+      jodohState.kiri = (Array.isArray(kiriArr) && kiriArr.length > 0) ? kiriArr.slice() : ['Pernyataan 1', 'Pernyataan 2'];
+      jodohState.kanan = (Array.isArray(kananArr) && kananArr.length > 0) ? kananArr.slice() : ['Pasangan A', 'Pasangan B'];
+      jodohState.map = (mapObj && typeof mapObj === 'object') ? JSON.parse(JSON.stringify(mapObj)) : { '0': ['0'], '1': ['1'] };
+      jodohState.activePick = null;
+      jodohState.drag = null;
+      renderJodohBoard();
+    }
+
+    if (addJodohLeftBtn) {
+      addJodohLeftBtn.addEventListener('click', function () {
+        jodohState.kiri.push('Pernyataan ' + (jodohState.kiri.length + 1));
+        renderJodohBoard();
       });
     }
+    if (addJodohRightBtn) {
+      addJodohRightBtn.addEventListener('click', function () {
+        jodohState.kanan.push('Pasangan ' + String.fromCharCode(65 + (jodohState.kanan.length % 26)));
+        renderJodohBoard();
+      });
+    }
+    if (straightJodohBtn) {
+      straightJodohBtn.addEventListener('click', function () {
+        var nextMap = {};
+        var count = Math.min(jodohState.kiri.length, jodohState.kanan.length);
+        for (var i = 0; i < count; i++) {
+          nextMap[String(i)] = [String(i)];
+        }
+        jodohState.map = nextMap;
+        jodohState.activePick = null;
+        renderJodohBoard();
+      });
+    }
+    if (resetJodohBtn) {
+      resetJodohBtn.addEventListener('click', function () {
+        jodohState.map = {};
+        jodohState.activePick = null;
+        renderJodohBoard();
+      });
+    }
+    window.addEventListener('resize', drawJodohSvg);
 
     function syncModalJenisFields() {
       if (!jenisSelect) return;
       var j = parseInt(jenisSelect.value || '1', 10);
       var opsiWrap = document.getElementById('cbt2ModalOpsiWrap');
       var opsiLbl = document.getElementById('cbt2ModalOpsiLabel');
-      var opsiHint = document.getElementById('cbt2ModalOpsiHint');
       var jodohWrap = document.getElementById('cbt2ModalJodohWrap');
       var keyWrap = document.getElementById('cbt2ModalKeyWrap');
       var keyLbl = document.getElementById('cbt2ModalKeyLabel');
@@ -2670,6 +3136,7 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
       var checks = document.querySelectorAll('.cbt2-komp-check');
 
       if (j === 1 || j === 2) {
+        if (opsiWrap) opsiWrap.classList.remove('hidden');
         radios.forEach(function (r) { r.classList.toggle('hidden', j !== 1); });
         checks.forEach(function (c) { c.classList.toggle('hidden', j !== 2); });
         if (opsiLbl) {
@@ -2677,15 +3144,12 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
             ? 'Opsi Pilihan A-E, Gambar & Kunci Jawaban'
             : 'Opsi Pilihan A-E, Gambar & Centang Semua Kunci Benar';
         }
-        if (opsiHint) opsiHint.classList.add('hidden');
       } else {
+        if (opsiWrap) opsiWrap.classList.add('hidden');
         radios.forEach(function (r) { r.classList.add('hidden'); });
         checks.forEach(function (c) { c.classList.add('hidden'); });
-        if (opsiLbl) opsiLbl.textContent = 'Opsi Pilihan / Bahan Pilihan A-E & Gambar (Opsional)';
-        if (opsiHint) opsiHint.classList.remove('hidden');
       }
 
-      if (opsiWrap) opsiWrap.classList.remove('hidden');
       if (jodohWrap) jodohWrap.classList.toggle('hidden', j !== 3);
       if (keyWrap) keyWrap.classList.toggle('hidden', j !== 4 && j !== 5);
       if (keyLbl && keyInp) {
@@ -2699,8 +3163,8 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
           keyInp.placeholder = 'Poin-poin penilaian uraian...';
         }
       }
-      if (j === 3 && jodohRowsEl && jodohRowsEl.children.length === 0) {
-        ensureJodohRows([]);
+      if (j === 3) {
+        window.requestAnimationFrame(drawJodohSvg);
       }
     }
 
@@ -2735,7 +3199,7 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
 
       var keyInp = document.getElementById('cbt2KeyTextInput');
       if (keyInp) keyInp.value = '';
-      ensureJodohRows([]);
+      ensureJodohState(['Pernyataan 1', 'Pernyataan 2'], ['Pasangan A', 'Pasangan B'], { '0': ['0'], '1': ['1'] });
       syncModalJenisFields();
       window.cbt2UpdatePreview('cbt2SoalTextInput', 'cbt2SoalPreview', 'cbt2SoalPreviewWrap');
       window.cbt2UpdatePreview('cbt2KeyTextInput', 'cbt2KeyPreview', 'cbt2KeyPreviewWrap');
@@ -2795,30 +3259,38 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
         if (kC) kC.checked = kompArr.indexOf(l) !== -1;
       });
 
-      var pairs = [];
+      var edKiri = ['Pernyataan 1', 'Pernyataan 2'];
+      var edKanan = ['Pasangan A', 'Pasangan B'];
+      var edMap = { '0': ['0'], '1': ['1'] };
       if (j === 3) {
         try {
           var pj = JSON.parse(jawStr);
-          if (pj && Array.isArray(pj.kiri)) {
-            var kiri = pj.kiri;
-            var kanan = Array.isArray(pj.kanan) ? pj.kanan : [];
-            var jmap = pj.jawaban || {};
-            kiri.forEach(function (kl, idxP) {
-              var targets = Array.isArray(jmap[String(idxP)]) ? jmap[String(idxP)] : [];
-              var rLabel = targets.length > 0 && kanan[parseInt(targets[0], 10)] !== undefined
-                ? kanan[parseInt(targets[0], 10)]
-                : (kanan[idxP] || '');
-              pairs.push([String(kl || ''), String(rLabel || '')]);
-            });
+          if (pj && Array.isArray(pj.kiri) && pj.kiri.length > 0) {
+            edKiri = pj.kiri.map(function (x) { return String(x || ''); });
+            edKanan = Array.isArray(pj.kanan) && pj.kanan.length > 0
+              ? pj.kanan.map(function (x) { return String(x || ''); })
+              : ['Pasangan A'];
+            edMap = (pj.jawaban && typeof pj.jawaban === 'object') ? pj.jawaban : {};
           } else if (pj && pj.jawaban && typeof pj.jawaban === 'object') {
-            Object.keys(pj.jawaban).forEach(function (kl) {
+            var tmpK = [];
+            var tmpR = [];
+            var tmpM = {};
+            Object.keys(pj.jawaban).forEach(function (kl, idxP) {
               var vr = pj.jawaban[kl];
-              pairs.push([kl, Array.isArray(vr) ? vr.join(', ') : String(vr || '')]);
+              var rStr = Array.isArray(vr) ? String(vr[0] || '') : String(vr || '');
+              tmpK.push(kl);
+              tmpR.push(rStr);
+              tmpM[String(idxP)] = [String(idxP)];
             });
+            if (tmpK.length > 0) {
+              edKiri = tmpK;
+              edKanan = tmpR;
+              edMap = tmpM;
+            }
           }
         } catch (e) {}
       }
-      ensureJodohRows(pairs);
+      ensureJodohState(edKiri, edKanan, edMap);
 
       var keyInp = document.getElementById('cbt2KeyTextInput');
       if (keyInp) keyInp.value = (j === 4 || j === 5) ? jawStr : '';
@@ -2845,6 +3317,33 @@ $resolveGuruName = static function (int $gid) use ($cbt2GuruMap, $waliGuruOption
 
     // If modal opened via ?edit_soal=..., sync previews & jenis fields on load
     if (soalModal && !soalModal.classList.contains('hidden')) {
+      var ssrJ = jenisSelect ? parseInt(jenisSelect.value || '1', 10) : 1;
+      if (ssrJ === 3 && jodohBoardEl) {
+        var initRaw = jodohBoardEl.getAttribute('data-init-jodoh') || '';
+        var sKiri = ['Pernyataan 1', 'Pernyataan 2'];
+        var sKanan = ['Pasangan A', 'Pasangan B'];
+        var sMap = { '0': ['0'], '1': ['1'] };
+        if (initRaw) {
+          try {
+            var spj = JSON.parse(initRaw);
+            if (spj && Array.isArray(spj.kiri) && spj.kiri.length > 0) {
+              sKiri = spj.kiri.map(function (x) { return String(x || ''); });
+              sKanan = Array.isArray(spj.kanan) && spj.kanan.length > 0 ? spj.kanan.map(function (x) { return String(x || ''); }) : ['Pasangan A'];
+              sMap = (spj.jawaban && typeof spj.jawaban === 'object') ? spj.jawaban : {};
+            } else if (spj && spj.jawaban && typeof spj.jawaban === 'object') {
+              var stk = [], str = [], stm = {};
+              Object.keys(spj.jawaban).forEach(function (kl, idxP) {
+                var vr = spj.jawaban[kl];
+                stk.push(kl);
+                str.push(Array.isArray(vr) ? String(vr[0] || '') : String(vr || ''));
+                stm[String(idxP)] = [String(idxP)];
+              });
+              if (stk.length > 0) { sKiri = stk; sKanan = str; sMap = stm; }
+            }
+          } catch (e) {}
+        }
+        ensureJodohState(sKiri, sKanan, sMap);
+      }
       syncModalJenisFields();
       window.cbt2SyncImagePreview('cbt2SoalFileInput', 'cbt2SoalFilePreviewWrap', 'cbt2SoalFilePreview');
       ['A', 'B', 'C', 'D', 'E'].forEach(function (l) {

@@ -28,6 +28,7 @@ import { apiFetch } from '../../lib/api';
 import { getMatchingBankClasses, parseLevelKey } from '../../lib/jadwalSync';
 import { MathEquationModal, MathText, hasMathFormula } from '../../../components/cbt/MathText';
 import { MathRichContent, getWaliKelasOptions } from '../CbtMathText';
+import { MenjodohkanLineBoard } from '../MenjodohkanLineBoard';
 import { BankSoalDocImportModal } from './BankSoalDocImportModal';
 
 interface CbtBankSoalViewProps {
@@ -573,11 +574,32 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                           } else if (s.jenis === 3) {
                             try {
                               const jd = JSON.parse(s.jawaban || '{}') as JodohkanData;
-                              setJodohKiri(jd.kiri || []);
-                              setJodohKanan(jd.kanan || []);
-                              setJodohMap(jd.jawaban || {});
+                              if (Array.isArray(jd.kiri) && jd.kiri.length > 0) {
+                                setJodohKiri(jd.kiri);
+                                setJodohKanan(
+                                  Array.isArray(jd.kanan) && jd.kanan.length > 0 ? jd.kanan : ['Pasangan A']
+                                );
+                                setJodohMap(jd.jawaban || {});
+                              } else if (jd.jawaban && typeof jd.jawaban === 'object' && Object.keys(jd.jawaban).length > 0) {
+                                const keys = Object.keys(jd.jawaban);
+                                const rights = keys.map((k) => {
+                                  const v = jd.jawaban[k];
+                                  return Array.isArray(v) ? String(v[0] || '') : String(v || '');
+                                });
+                                const nextMap: Record<string, string[]> = {};
+                                keys.forEach((_, i) => { nextMap[String(i)] = [String(i)]; });
+                                setJodohKiri(keys);
+                                setJodohKanan(rights);
+                                setJodohMap(nextMap);
+                              } else {
+                                setJodohKiri(['Pernyataan 1', 'Pernyataan 2']);
+                                setJodohKanan(['Pasangan A', 'Pasangan B']);
+                                setJodohMap({ '0': ['0'], '1': ['1'] });
+                              }
                             } catch {
-                              /* ignore */
+                              setJodohKiri(['Pernyataan 1', 'Pernyataan 2']);
+                              setJodohKanan(['Pasangan A', 'Pasangan B']);
+                              setJodohMap({ '0': ['0'], '1': ['1'] });
                             }
                           }
                           setSoalModal(s);
@@ -742,6 +764,18 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const payload = { ...soalModal };
+                  if ((payload.jenis || 1) >= 3) {
+                    payload.opsi_a = '';
+                    payload.opsi_b = '';
+                    payload.opsi_c = '';
+                    payload.opsi_d = '';
+                    payload.opsi_e = '';
+                    payload.file_a = null;
+                    payload.file_b = null;
+                    payload.file_c = null;
+                    payload.file_d = null;
+                    payload.file_e = null;
+                  }
                   if (payload.jenis === 2) payload.jawaban = JSON.stringify(kompleksAns);
                   if (payload.jenis === 3) {
                     payload.jawaban = JSON.stringify({
@@ -769,12 +803,18 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                     </label>
                     <select
                       value={soalModal.jenis || 1}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextJenis = Number(e.target.value) as 1 | 2 | 3 | 4 | 5;
+                        if (nextJenis === 3 && (jodohKiri.length === 0 || jodohKanan.length === 0)) {
+                          setJodohKiri(['Pernyataan 1', 'Pernyataan 2']);
+                          setJodohKanan(['Pasangan A', 'Pasangan B']);
+                          setJodohMap({ '0': ['0'], '1': ['1'] });
+                        }
                         setSoalModal({
                           ...soalModal,
-                          jenis: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
-                        })
-                      }
+                          jenis: nextJenis,
+                        });
+                      }}
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:border-teal-500 outline-none"
                     >
                       <option value={1}>1. Pilihan Ganda</option>
@@ -886,213 +926,142 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                   )}
                 </div>
 
-                {/* Opsi A-E + Gambar + Rumus Matematika (Available for ALL 5 categories!) */}
-                <div className="space-y-2.5 p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl">
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <div className="text-xs font-semibold text-slate-800">
-                      {soalModal.jenis === 1
-                        ? 'Opsi Pilihan A–E, Gambar & Kunci Jawaban'
-                        : soalModal.jenis === 2
-                          ? 'Opsi Pilihan A–E, Gambar & Jawaban Benar (Centang Minimal 1)'
-                          : 'Opsi Pilihan A–E & Gambar Pendukung (Opsional)'}
+                {/* Opsi A-E + Gambar + Rumus Matematika (Hanya untuk Pilihan Ganda & PG Kompleks) */}
+                {(soalModal.jenis === 1 || soalModal.jenis === 2) && (
+                  <div className="space-y-2.5 p-3.5 bg-slate-50/70 border border-slate-200 rounded-xl">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <div className="text-xs font-semibold text-slate-800">
+                        {soalModal.jenis === 1
+                          ? 'Opsi Pilihan A–E, Gambar & Kunci Jawaban'
+                          : 'Opsi Pilihan A–E, Gambar & Jawaban Benar (Centang Minimal 1)'}
+                      </div>
                     </div>
-                    {(soalModal.jenis === 3 || soalModal.jenis === 4 || soalModal.jenis === 5) && (
-                      <span className="text-[11px] text-slate-500">
-                        Tersedia di semua kategori soal
-                      </span>
-                    )}
-                  </div>
-                  {(['a', 'b', 'c', 'd', 'e'] as const).map((k) => {
-                    const letter = k.toUpperCase();
-                    const opsiKey = `opsi_${k}` as 'opsi_a' | 'opsi_b' | 'opsi_c' | 'opsi_d' | 'opsi_e';
-                    const fileKey = `file_${k}` as 'file_a' | 'file_b' | 'file_c' | 'file_d' | 'file_e';
-                    const optVal = (soalModal[opsiKey] as string) || '';
-                    const optImg = (soalModal[fileKey] as string) || '';
-                    return (
-                      <div
-                        key={k}
-                        className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2"
-                      >
-                        <div className="flex items-center gap-2">
-                          {soalModal.jenis === 1 && (
+                    {(['a', 'b', 'c', 'd', 'e'] as const).map((k) => {
+                      const letter = k.toUpperCase();
+                      const opsiKey = `opsi_${k}` as 'opsi_a' | 'opsi_b' | 'opsi_c' | 'opsi_d' | 'opsi_e';
+                      const fileKey = `file_${k}` as 'file_a' | 'file_b' | 'file_c' | 'file_d' | 'file_e';
+                      const optVal = (soalModal[opsiKey] as string) || '';
+                      const optImg = (soalModal[fileKey] as string) || '';
+                      return (
+                        <div
+                          key={k}
+                          className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            {soalModal.jenis === 1 && (
+                              <input
+                                type="radio"
+                                name="kunci_pg"
+                                checked={(soalModal.jawaban || 'A').toUpperCase() === letter}
+                                onChange={() => setSoalModal({ ...soalModal, jawaban: letter })}
+                                title={`Set ${letter} sebagai kunci`}
+                              />
+                            )}
+                            {soalModal.jenis === 2 && (
+                              <input
+                                type="checkbox"
+                                checked={kompleksAns.includes(letter)}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...kompleksAns, letter]
+                                    : kompleksAns.filter((x) => x !== letter);
+                                  setKompleksAns(next);
+                                }}
+                                title={`Centang jika ${letter} benar`}
+                              />
+                            )}
+                            <span className="w-6 text-xs font-mono font-bold text-slate-700 shrink-0">
+                              {letter}.
+                            </span>
                             <input
-                              type="radio"
-                              name="kunci_pg"
-                              checked={(soalModal.jawaban || 'A').toUpperCase() === letter}
-                              onChange={() => setSoalModal({ ...soalModal, jawaban: letter })}
-                              title={`Set ${letter} sebagai kunci`}
-                            />
-                          )}
-                          {soalModal.jenis === 2 && (
-                            <input
-                              type="checkbox"
-                              checked={kompleksAns.includes(letter)}
-                              onChange={(e) => {
-                                const next = e.target.checked
-                                  ? [...kompleksAns, letter]
-                                  : kompleksAns.filter((x) => x !== letter);
-                                setKompleksAns(next);
-                              }}
-                              title={`Centang jika ${letter} benar`}
-                            />
-                          )}
-                          <span className="w-6 text-xs font-mono font-bold text-slate-700 shrink-0">
-                            {letter}.
-                          </span>
-                          <input
-                            type="text"
-                            value={optVal}
-                            onChange={(e) =>
-                              setSoalModal({ ...soalModal, [opsiKey]: e.target.value })
-                            }
-                            placeholder={`Teks pilihan ${letter}${soalModal.jenis && soalModal.jenis >= 3 ? ' (opsional)' : k === 'e' ? ' (opsional)' : ''}`}
-                            className="flex-1 min-w-0 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:border-teal-500 outline-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMathTarget({ field: opsiKey, label: `Opsi ${letter}` })
-                            }
-                            className="px-2 py-1.5 text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
-                            title={`Sisipkan rumus ke Opsi ${letter}`}
-                          >
-                            <Sigma className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Rumus</span>
-                          </button>
-                          <label
-                            className="px-2 py-1.5 text-[11px] font-semibold bg-slate-50 hover:bg-teal-50 text-teal-700 border border-slate-300 hover:border-teal-300 rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
-                            title={`Upload gambar Opsi ${letter}`}
-                          >
-                            <ImagePlus className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Gambar</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                handleImageFileSelect(f, (dataUrl) =>
-                                  setSoalModal((prev) =>
-                                    prev ? { ...prev, [fileKey]: dataUrl } : prev
-                                  )
-                                );
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        </div>
-
-                        {hasMathFormula(optVal) && (
-                          <div className="ml-6 px-2.5 py-1.5 bg-indigo-50/60 border border-indigo-200/80 rounded-lg text-xs text-slate-900">
-                            <MathRichContent content={optVal} />
-                          </div>
-                        )}
-
-                        {optImg && (
-                          <div className="ml-6 flex items-center gap-2.5">
-                            <img
-                              src={optImg}
-                              alt={`Pratinjau Opsi ${letter}`}
-                              className="max-h-24 rounded-lg border border-slate-200 bg-slate-50 object-contain"
-                              referrerPolicy="no-referrer"
+                              type="text"
+                              value={optVal}
+                              onChange={(e) =>
+                                setSoalModal({ ...soalModal, [opsiKey]: e.target.value })
+                              }
+                              placeholder={`Teks pilihan ${letter}${k === 'e' ? ' (opsional)' : ''}`}
+                              className="flex-1 min-w-0 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:border-teal-500 outline-none"
                             />
                             <button
                               type="button"
-                              onClick={() => setSoalModal({ ...soalModal, [fileKey]: null })}
-                              className="px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
+                              onClick={() =>
+                                setMathTarget({ field: opsiKey, label: `Opsi ${letter}` })
+                              }
+                              className="px-2 py-1.5 text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
+                              title={`Sisipkan rumus ke Opsi ${letter}`}
                             >
-                              Hapus Gambar
+                              <Sigma className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Rumus</span>
                             </button>
+                            <label
+                              className="px-2 py-1.5 text-[11px] font-semibold bg-slate-50 hover:bg-teal-50 text-teal-700 border border-slate-300 hover:border-teal-300 rounded-lg inline-flex items-center gap-1 cursor-pointer shrink-0"
+                              title={`Upload gambar Opsi ${letter}`}
+                            >
+                              <ImagePlus className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Gambar</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  handleImageFileSelect(f, (dataUrl) =>
+                                    setSoalModal((prev) =>
+                                      prev ? { ...prev, [fileKey]: dataUrl } : prev
+                                    )
+                                  );
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+
+                          {hasMathFormula(optVal) && (
+                            <div className="ml-6 px-2.5 py-1.5 bg-indigo-50/60 border border-indigo-200/80 rounded-lg text-xs text-slate-900">
+                              <MathRichContent content={optVal} />
+                            </div>
+                          )}
+
+                          {optImg && (
+                            <div className="ml-6 flex items-center gap-2.5">
+                              <img
+                                src={optImg}
+                                alt={`Pratinjau Opsi ${letter}`}
+                                className="max-h-24 rounded-lg border border-slate-200 bg-slate-50 object-contain"
+                                referrerPolicy="no-referrer"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setSoalModal({ ...soalModal, [fileKey]: null })}
+                                className="px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
+                              >
+                                Hapus Gambar
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {soalModal.jenis === 3 && (
-                  <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-xl space-y-2">
-                    <div className="text-xs font-semibold text-amber-900">
-                      Pasangan Pernyataan (Kiri ↔ Kanan)
-                    </div>
-                    {jodohKiri.map((kiriVal, idx) => (
-                      <div key={idx} className="space-y-1">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <div className="flex items-center gap-1">
-                            <input
-                              type="text"
-                              value={kiriVal}
-                              onChange={(e) => {
-                                const next = [...jodohKiri];
-                                next[idx] = e.target.value;
-                                setJodohKiri(next);
-                              }}
-                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setMathTarget({
-                                  field: 'jodoh_kiri',
-                                  idx,
-                                  label: `Menjodohkan Kiri #${idx + 1}`,
-                                })
-                              }
-                              className="p-1.5 text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg cursor-pointer shrink-0"
-                              title="Sisipkan rumus"
-                            >
-                              <Sigma className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <input
-                              type="text"
-                              value={jodohKanan[idx] || ''}
-                              onChange={(e) => {
-                                const next = [...jodohKanan];
-                                next[idx] = e.target.value;
-                                setJodohKanan(next);
-                                setJodohMap({ ...jodohMap, [String(idx)]: [String(idx)] });
-                              }}
-                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-amber-200 rounded-lg"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setMathTarget({
-                                  field: 'jodoh_kanan',
-                                  idx,
-                                  label: `Menjodohkan Kanan #${idx + 1}`,
-                                })
-                              }
-                              className="p-1.5 text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg cursor-pointer shrink-0"
-                              title="Sisipkan rumus"
-                            >
-                              <Sigma className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                        {(hasMathFormula(kiriVal) || hasMathFormula(jodohKanan[idx])) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] px-2 py-1 bg-white/80 border border-amber-100 rounded-lg">
-                            <div><MathText text={kiriVal} /></div>
-                            <div><MathText text={jodohKanan[idx] || ''} /></div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const idx = jodohKiri.length;
-                        setJodohKiri([...jodohKiri, `Pernyataan ${idx + 1}`]);
-                        setJodohKanan([...jodohKanan, `Pasangan ${idx + 1}`]);
-                        setJodohMap({ ...jodohMap, [String(idx)]: [String(idx)] });
-                      }}
-                      className="text-xs text-amber-800 hover:text-amber-950 font-semibold cursor-pointer"
-                    >
-                      + Tambah Baris Pasangan
-                    </button>
-                  </div>
+                  <MenjodohkanLineBoard
+                    mode="editor"
+                    kiri={jodohKiri}
+                    kanan={jodohKanan}
+                    valueMap={jodohMap}
+                    onChangeMap={setJodohMap}
+                    onChangeKiri={setJodohKiri}
+                    onChangeKanan={setJodohKanan}
+                    onOpenMath={(side, idx) =>
+                      setMathTarget({
+                        field: side === 'kiri' ? 'jodoh_kiri' : 'jodoh_kanan',
+                        idx,
+                        label: `${side === 'kiri' ? 'Menjodohkan Kiri' : 'Menjodohkan Kanan'} #${idx + 1}`,
+                      })
+                    }
+                  />
                 )}
 
                 {(soalModal.jenis === 4 || soalModal.jenis === 5) && (

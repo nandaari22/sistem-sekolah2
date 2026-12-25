@@ -32,6 +32,7 @@ import {
   getTodayLocalIso,
 } from '../../lib/jadwalSync';
 import { MathRichContent } from '../CbtMathText';
+import { MenjodohkanLineBoard } from '../MenjodohkanLineBoard';
 
 const HP_SLEEP_MAX_MS = 120_000;
 const EXAM_CHANNEL_NAME = 'cbt2_exam_channel';
@@ -1135,79 +1136,82 @@ export const SiswaCbtView: React.FC<SiswaCbtViewProps> = ({
               </div>
             )}
 
-            {/* TYPE 3: MENJODOHKAN */}
-            {item.jenis_soal === 3 && item.jodohkan_data && (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500">
-                  {item.jodohkan_data.type === '2'
-                    ? 'Centang pasangan yang sesuai di sisi kanan untuk setiap pernyataan di sisi kiri:'
-                    : 'Pasangkan setiap pernyataan di sisi kiri dengan pasangan yang sesuai di sisi kanan:'}
-                </p>
-                {(() => {
-                  let curMap: Record<string, string[]> = {};
-                  try { curMap = JSON.parse(item.jawaban_siswa || '{}'); } catch { curMap = {}; }
-                  if (item.jodohkan_data!.type === '2') {
-                    return item.jodohkan_data!.kiri.map((kiriLabel, kIdx) => {
-                      const picked = curMap[String(kIdx)] || [];
-                      return (
-                        <div key={kIdx} className="p-3.5 border border-slate-200 rounded-lg space-y-2">
-                          <div className="text-sm font-medium text-slate-900">
-                            <MathRichContent content={kiriLabel} />
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {item.jodohkan_data!.kanan.map((kananLabel, rIdx) => {
-                              const rKey = String(rIdx);
-                              const isChecked = picked.includes(rKey);
-                              return (
-                                <label
-                                  key={rIdx}
-                                  className={`px-2.5 py-1.5 rounded-lg border text-xs flex items-center gap-1.5 cursor-pointer ${
-                                    isChecked ? 'border-teal-600 bg-teal-50 text-teal-900 font-medium' : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                                  }`}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={(e) => {
-                                      const nextRow = e.target.checked
-                                        ? [...picked, rKey]
-                                        : picked.filter((v) => v !== rKey);
-                                      const nextMap = { ...curMap, [String(kIdx)]: nextRow };
-                                      handleSaveAnswer(item, JSON.stringify(nextMap));
-                                    }}
-                                  />
-                                  <MathRichContent content={kananLabel} />
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      );
+            {/* TYPE 3: MENJODOHKAN (Tarik Garis Interaktif) */}
+            {item.jenis_soal === 3 && item.jodohkan_data && (() => {
+              const jd = item.jodohkan_data!;
+              let rawMap: Record<string, string[]> = {};
+              try {
+                const parsed = JSON.parse(item.jawaban_siswa || '{}');
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                  rawMap = parsed;
+                }
+              } catch {
+                rawMap = {};
+              }
+
+              const hasArrays = Array.isArray(jd.kiri) && jd.kiri.length > 0 && Array.isArray(jd.kanan) && jd.kanan.length > 0;
+              const rowsMap = jd.jawaban || {};
+              const legacyKeys = !hasArrays ? Object.keys(rowsMap) : [];
+              const legacyRights: string[] = [];
+              if (!hasArrays) {
+                legacyKeys.forEach((rk) => {
+                  (rowsMap[rk] || []).forEach((rv) => {
+                    if (!legacyRights.includes(rv)) legacyRights.push(rv);
+                  });
+                });
+              }
+
+              const kiriList = hasArrays ? jd.kiri : legacyKeys;
+              const kananList = hasArrays ? jd.kanan : legacyRights;
+
+              if (kiriList.length === 0 || kananList.length === 0) {
+                return (
+                  <div className="text-xs text-slate-500 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                    Data pasangan menjodohkan belum tersedia.
+                  </div>
+                );
+              }
+
+              const normalizedMap: Record<string, string[]> = hasArrays
+                ? rawMap
+                : (() => {
+                    const m: Record<string, string[]> = {};
+                    legacyKeys.forEach((kl, kIdx) => {
+                      const vals = Array.isArray(rawMap[kl]) ? rawMap[kl] : [];
+                      const mapped = vals
+                        .map((v) => String(legacyRights.indexOf(v)))
+                        .filter((idxStr) => idxStr !== '-1');
+                      if (mapped.length > 0) m[String(kIdx)] = mapped;
                     });
-                  }
-                  return item.jodohkan_data!.kiri.map((kiriLabel, kIdx) => (
-                    <div key={kIdx} className="p-3 border border-slate-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-slate-900">
-                        <MathRichContent content={kiriLabel} />
-                      </span>
-                      <select
-                        value={(curMap[String(kIdx)] || [''])[0]}
-                        onChange={(e) => {
-                          const nextMap = { ...curMap, [String(kIdx)]: e.target.value ? [e.target.value] : [] };
-                          handleSaveAnswer(item, JSON.stringify(nextMap));
-                        }}
-                        className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                      >
-                        <option value="">-- Pilih Pasangan --</option>
-                        {item.jodohkan_data!.kanan.map((kananLabel, rIdx) => (
-                          <option key={rIdx} value={String(rIdx)}>{kananLabel}</option>
-                        ))}
-                      </select>
-                    </div>
-                  ));
-                })()}
-              </div>
-            )}
+                    return m;
+                  })();
+
+              return (
+                <MenjodohkanLineBoard
+                  mode="exam"
+                  kiri={kiriList}
+                  kanan={kananList}
+                  valueMap={normalizedMap}
+                  allowMulti={jd.type === '2'}
+                  onChangeMap={(nextIdxMap) => {
+                    if (hasArrays) {
+                      handleSaveAnswer(item, JSON.stringify(nextIdxMap));
+                    } else {
+                      const out: Record<string, string[]> = {};
+                      Object.keys(nextIdxMap).forEach((kIdxStr) => {
+                        const kl = legacyKeys[Number(kIdxStr)];
+                        if (!kl) return;
+                        const vals = (nextIdxMap[kIdxStr] || [])
+                          .map((rIdxStr) => legacyRights[Number(rIdxStr)])
+                          .filter((v): v is string => typeof v === 'string');
+                        if (vals.length > 0) out[kl] = vals;
+                      });
+                      handleSaveAnswer(item, JSON.stringify(out));
+                    }
+                  }}
+                />
+              );
+            })()}
 
             {/* TYPE 4: ISIAN SINGKAT */}
             {item.jenis_soal === 4 && (
