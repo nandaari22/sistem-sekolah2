@@ -28,9 +28,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $cbt2IsAdmin) {
             $ruangId = $ruangRaw !== '' ? (int)$ruangRaw : 0;
             $sesiId = $sesiRaw !== '' ? (int)$sesiRaw : 0;
             $targetSiswaIds = [];
+            $anyTpFallback = [];
             foreach (($cbt2Db['kelas_siswa'] ?? []) as $ks) {
-                if (($targetKelasId === 0 || (int)($ks['id_kelas'] ?? 0) === $targetKelasId) && (int)($ks['id_tp'] ?? $activeTpId) === $activeTpId) {
-                    $targetSiswaIds[(int)($ks['id_siswa'] ?? 0)] = (int)($ks['id_kelas'] ?? 0);
+                if ($targetKelasId === 0 || (int)($ks['id_kelas'] ?? 0) === $targetKelasId) {
+                    $sidVal = (int)($ks['id_siswa'] ?? 0);
+                    $kidVal = (int)($ks['id_kelas'] ?? 0);
+                    $anyTpFallback[$sidVal] = $kidVal;
+                    if ((int)($ks['id_tp'] ?? $activeTpId) === $activeTpId) {
+                        $targetSiswaIds[$sidVal] = $kidVal;
+                    }
+                }
+            }
+            if (count($targetSiswaIds) === 0 && count($anyTpFallback) > 0) {
+                $targetSiswaIds = $anyTpFallback;
+            }
+            if (count($targetSiswaIds) === 0 && $targetKelasId > 0) {
+                $kList = $cbt2KelasMap[(string)$targetKelasId]['jumlah_siswa'] ?? null;
+                if (is_array($kList)) {
+                    foreach ($kList as $sidVal) {
+                        $sidInt = (int)$sidVal;
+                        if ($sidInt > 0) {
+                            $targetSiswaIds[$sidInt] = $targetKelasId;
+                        }
+                    }
                 }
             }
             $updated = 0;
@@ -108,32 +128,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $cbt2IsAdmin) {
 }
 
 $masterKelasList = array_values($cbt2Db['master_kelas'] ?? []);
-usort($masterKelasList, static fn(array $a, array $b): int => strnatcasecmp((string)($a['nama_kelas'] ?? ''), (string)($b['nama_kelas'] ?? '')));
-$reqKelas = trim((string)($_GET['kelas'] ?? ''));
-$activeKelasObj = null;
-foreach ($masterKelasList as $mk) {
-    if ((string)($mk['id_kelas'] ?? '') === $reqKelas) {
-        $activeKelasObj = $mk;
-        break;
-    }
-}
-if ($activeKelasObj === null && count($masterKelasList) > 0) {
-    $activeKelasObj = $masterKelasList[0];
-}
-$activeKelasId = (string)($activeKelasObj['id_kelas'] ?? '');
-$activeKelasName = (string)($activeKelasObj['nama_kelas'] ?? '-');
-
-$siswaIdsInKelas = [];
-foreach (($cbt2Db['kelas_siswa'] ?? []) as $ks) {
-    if ((string)($ks['id_kelas'] ?? '') === $activeKelasId && (int)($ks['id_tp'] ?? $activeTpId) === $activeTpId) {
-        $siswaIdsInKelas[(string)($ks['id_siswa'] ?? '')] = true;
-    }
-}
-if (count($siswaIdsInKelas) === 0 && is_array($activeKelasObj['jumlah_siswa'] ?? null)) {
-    foreach ($activeKelasObj['jumlah_siswa'] as $sidVal) {
-        $siswaIdsInKelas[(string)$sidVal] = true;
-    }
-}
+$lkFilter = cbt2BuildLevelKelasFilter($cbt2Db, $cbt2ActiveTp, false);
+$selectedLevel = (string)($lkFilter['selectedLevel'] ?? '');
+$activeKelasObj = $lkFilter['selectedKelas'];
+$activeKelasId = (string)($lkFilter['selectedKelasId'] ?? '');
+$activeKelasName = (string)($lkFilter['selectedKelasName'] ?? '-');
+$siswaIdsInKelas = is_array($lkFilter['studentSet'] ?? null) ? $lkFilter['studentSet'] : [];
+$postActionUrl = 'index.php?menu=ujian-cbt-2-cbtsesisiswa'
+    . ($selectedLevel !== '' ? '&tingkat=' . urlencode($selectedLevel) : '')
+    . ($activeKelasId !== '' ? '&kelas=' . urlencode($activeKelasId) : '');
 
 $ssBySiswa = [];
 foreach (($cbt2Db['cbt_sesi_siswa'] ?? []) as $ss) {
@@ -175,24 +178,15 @@ $heroRight = '<div class="flex items-center gap-2 shrink-0">'
     <div class="h-1 w-full bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500"></div>
     <div class="p-3 sm:p-3.5 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <form method="get" class="inline-block">
-            <input type="hidden" name="menu" value="ujian-cbt-2-cbtsesisiswa">
-            <select name="kelas" onchange="this.form.submit()" class="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800">
-              <?php foreach ($masterKelasList as $k):
-                $kid = (string)($k['id_kelas'] ?? '');
-              ?>
-                <option value="<?= e($kid) ?>"<?= $activeKelasId === $kid ? ' selected' : '' ?>>Kelas <?= e((string)($k['nama_kelas'] ?? '-')) ?></option>
-              <?php endforeach; ?>
-            </select>
-          </form>
-          <div class="relative min-w-[180px]">
-            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            <input type="text" id="cbt2SesiSearch" oninput="cbt2FilterSesiSiswa()" placeholder="Cari nama / NIS..." class="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500">
-          </div>
-        </div>
+        <?php
+          $sesiSearchHtml = '<div class="relative min-w-[180px]">'
+              . '<i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>'
+              . '<input type="text" id="cbt2SesiSearch" oninput="cbt2FilterSesiSiswa()" placeholder="Cari nama / NIS..." class="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500">'
+              . '</div>';
+        ?>
+        <?= cbt2RenderLevelKelasFilterBar($lkFilter, 'ujian-cbt-2-cbtsesisiswa', $sesiSearchHtml, false) ?>
         <?php if ($cbt2IsAdmin): ?>
-          <form method="post">
+          <form method="post" action="<?= e($postActionUrl) ?>">
             <input type="hidden" name="cbt2_action" value="sync_master">
             <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg cursor-pointer">
               <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
@@ -203,7 +197,7 @@ $heroRight = '<div class="flex items-center gap-2 shrink-0">'
       </div>
 
       <?php if ($cbt2IsAdmin && count($filteredSiswa) > 0): ?>
-        <form method="post" class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-cyan-50/60 border border-teal-200 rounded-xl">
+        <form method="post" action="<?= e($postActionUrl) ?>" class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-cyan-50/60 border border-teal-200 rounded-xl">
           <input type="hidden" name="cbt2_action" value="bulk_assign">
           <input type="hidden" name="bulk_kelas_id" value="<?= e($activeKelasId) ?>">
           <div class="text-xs font-semibold text-slate-800">
@@ -231,9 +225,9 @@ $heroRight = '<div class="flex items-center gap-2 shrink-0">'
       <?php endif; ?>
 
       <?php if (count($filteredSiswa) === 0): ?>
-        <?= cbt2RenderEmptyState('Belum ada peserta pada kelas ini', 'Pilih kelas lain atau sinkronkan data peserta.', 'user-check') ?>
+        <?= cbt2RenderEmptyState('Belum ada peserta pada kelas ini', 'Pilih tingkat atau kelas lain, atau sinkronkan data peserta.', 'user-check') ?>
       <?php else: ?>
-        <form method="post" id="cbt2SesiRowsForm" class="space-y-3">
+        <form method="post" action="<?= e($postActionUrl) ?>" id="cbt2SesiRowsForm" class="space-y-3">
           <input type="hidden" name="cbt2_action" value="save_rows">
           <div class="overflow-x-auto">
             <table class="w-full text-xs">

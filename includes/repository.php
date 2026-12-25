@@ -205,7 +205,7 @@ final class SchoolRepository
                 break;
             case $menu === 'ujian-cbt':
             case str_starts_with($menu, 'ujian-cbt-'):
-                $sections = ['classes', 'students', 'subjectItems', 'subjects', 'stsSettings', 'loginSettings', 'academicYears'];
+                $sections = ['classes', 'students', 'homeroomTeachers', 'users', 'subjectItems', 'subjects', 'stsSettings', 'loginSettings', 'academicYears'];
                 break;
             case $menu === 'dashboard':
             default:

@@ -332,7 +332,7 @@ if (!function_exists('cbt2StorePath')) {
                     return false;
                 }
                 $st = trim((string)($t['status'] ?? 'Aktif'));
-                return $st === '' || $st === 'Aktif';
+                return $st === '' || strcasecmp($st, 'Aktif') === 0;
             }
         ));
 

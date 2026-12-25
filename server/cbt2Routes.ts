@@ -2697,7 +2697,7 @@ export function registerCbt2Routes(
         bank_kelas: resolvedBankKelas,
         bank_mapel_id: Number(b.bank_mapel_id ?? 8),
         bank_jurusan_id: Number(b.bank_jurusan_id ?? 0),
-        bank_guru_id: Number(b.bank_guru_id ?? authGuru?.id_guru ?? 1),
+        bank_guru_id: Number(b.bank_guru_id || 0) > 0 ? Number(b.bank_guru_id) : (authGuru?.id_guru ?? db.master_guru[0]?.id_guru ?? 1),
         bank_nama: b.bank_nama || b.bank_kode,
         kkm: Number(b.kkm ?? 75),
         jml_soal: Number(b.jml_soal ?? 0),

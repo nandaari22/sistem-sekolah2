@@ -368,7 +368,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                   {selectedBank.bank_nama}
                 </h2>
                 <p className="text-xs text-white/85 mt-1 tabular-nums">
-                  Penyusun: {guru?.nama_guru || '-'} · KKM {selectedBank.kkm} · {selectedBank.opsi} Opsi PG ·{' '}
+                  Pengajar: {guru?.nama_guru || '-'} · KKM {selectedBank.kkm} · {selectedBank.opsi} Opsi PG ·{' '}
                   <strong className="text-white">{totalInBank} Butir Soal</strong>
                 </p>
               </div>
@@ -1258,6 +1258,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
             <button
               type="button"
               onClick={() => {
+                void onRefresh();
                 const defaultLevel =
                   availableLevels[0] || String(db.master_kelas[0]?.level_id || '7');
                 const matchedIds = db.master_kelas
@@ -1569,7 +1570,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                             {b.bank_nama}
                           </h3>
                           <p className="text-xs text-slate-500 mt-0.5 truncate">
-                            Guru: {guru?.nama_guru || '-'} · KKM {b.kkm} · {b.opsi} Opsi PG
+                            Pengajar: {guru?.nama_guru || '-'} · KKM {b.kkm} · {b.opsi} Opsi PG
                           </p>
                           <p className="text-[11px] text-teal-700 font-medium mt-0.5 truncate">
                             Target: {targetLabel}
@@ -1801,7 +1802,8 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Guru Pembuat (Data Wali Kelas)
+                    Data Pengajar{' '}
+                    <span className="text-[10px] font-normal text-teal-700">(Sinkron Data Wali Kelas)</span>
                   </label>
                   <select
                     value={bankModal.bank_guru_id || waliKelasOptions[0]?.guru.id_guru || ''}
@@ -1811,7 +1813,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:border-teal-500 outline-none"
                   >
                     {waliKelasOptions.length === 0 ? (
-                      <option value="">-- Belum ada data Wali Kelas di aplikasi utama --</option>
+                      <option value="">-- Belum ada data pengajar di menu Data Wali Kelas --</option>
                     ) : (
                       waliKelasOptions.map((wk) => (
                         <option key={wk.guru.id_guru} value={wk.guru.id_guru}>
@@ -1824,7 +1826,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                       !waliKelasOptions.some((wk) => wk.guru.id_guru === bankModal.bank_guru_id) && (() => {
                         const prevGuru = db.master_guru.find((g) => g.id_guru === bankModal.bank_guru_id);
                         return prevGuru ? (
-                          <option value={prevGuru.id_guru}>{prevGuru.nama_guru}</option>
+                          <option value={prevGuru.id_guru}>{prevGuru.nama_guru} (Pengajar)</option>
                         ) : null;
                       })()}
                   </select>

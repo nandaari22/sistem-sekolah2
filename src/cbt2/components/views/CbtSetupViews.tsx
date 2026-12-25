@@ -24,6 +24,18 @@ interface CbtSetupViewsProps {
   onRefresh: () => Promise<void>;
 }
 
+const parseKelasTingkat = (raw: string | number | undefined): string => {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (!s) return '';
+  if (/^(XII|12)\b/.test(s) || /\b12\b/.test(s)) return '12';
+  if (/^(XI|11)\b/.test(s) || /\b11\b/.test(s)) return '11';
+  if (/^(X|10)\b/.test(s) || /\b10\b/.test(s)) return '10';
+  if (/^(IX|9)\b/.test(s) || /\b9\b/.test(s)) return '9';
+  if (/^(VIII|8)\b/.test(s) || /\b8\b/.test(s)) return '8';
+  if (/^(VII|7)\b/.test(s) || /\b7\b/.test(s)) return '7';
+  return s.replace(/^TINGKAT\s*/i, '').trim();
+};
+
 export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefresh }) => {
   const activeTp = db.master_tp.find((t) => t.active === 1)?.id_tp ?? 3;
 
@@ -52,6 +64,16 @@ export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefre
     kode_ruang: '',
   });
 
+  const [sesiTingkatFilter, setSesiTingkatFilter] = useState<string>(() => {
+    const levels = Array.from(
+      new Set(
+        db.master_kelas
+          .map((k) => parseKelasTingkat(k.level_id || k.nama_kelas))
+          .filter((lvl) => lvl !== '')
+      )
+    ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+    return levels[0] ?? '';
+  });
   const [sesiKelasFilter, setSesiKelasFilter] = useState<string>(() =>
     String(db.master_kelas[0]?.id_kelas ?? '')
   );
@@ -599,15 +621,46 @@ export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefre
   if (route === 'cbtsesisiswa') {
     const defaultRuangId = db.cbt_ruang[0]?.id_ruang ?? 1;
     const defaultSesiId = db.cbt_sesi[0]?.id_sesi ?? 1;
-    const activeKelasFilter = db.master_kelas.some((k) => String(k.id_kelas) === sesiKelasFilter)
+    const sesiTingkatOptions = Array.from(
+      new Set(
+        (db.master_kelas.length > 0
+          ? db.master_kelas.map((k) => parseKelasTingkat(k.level_id || k.nama_kelas))
+          : (db.level_kelas || []).map((l) => parseKelasTingkat(l.level))
+        ).filter((lvl) => lvl !== '')
+      )
+    ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
+    const effectiveSesiTingkat = sesiTingkatOptions.includes(sesiTingkatFilter)
+      ? sesiTingkatFilter
+      : (sesiTingkatOptions[0] ?? '');
+
+    const kelasInSesiTingkat = db.master_kelas
+      .filter(
+        (k) =>
+          !effectiveSesiTingkat ||
+          parseKelasTingkat(k.level_id || k.nama_kelas) === effectiveSesiTingkat
+      )
+      .sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas, 'id', { numeric: true }));
+
+    const activeKelasFilter = kelasInSesiTingkat.some(
+      (k) => String(k.id_kelas) === sesiKelasFilter
+    )
       ? sesiKelasFilter
-      : String(db.master_kelas[0]?.id_kelas ?? '');
-    const activeKelas = db.master_kelas.find((k) => String(k.id_kelas) === activeKelasFilter);
+      : String(kelasInSesiTingkat[0]?.id_kelas ?? '');
+    const activeKelas = kelasInSesiTingkat.find(
+      (k) => String(k.id_kelas) === activeKelasFilter
+    );
     const q = searchQuery.trim().toLowerCase();
     const filteredSiswa = db.master_siswa.filter((s) => {
       if (!activeKelasFilter) return false;
-      const ks = db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa && k.id_tp === activeTp);
-      if (String(ks?.id_kelas ?? '') !== activeKelasFilter) return false;
+      const ks =
+        db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa && k.id_tp === activeTp) ||
+        db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa);
+      const inClass = ks
+        ? String(ks.id_kelas) === activeKelasFilter
+        : Array.isArray(activeKelas?.jumlah_siswa) &&
+          activeKelas.jumlah_siswa.some((id) => Number(id) === s.id_siswa);
+      if (!inClass) return false;
       if (!q) return true;
       return s.nama.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q);
     });
@@ -692,18 +745,61 @@ export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefre
           <div className="p-3 sm:p-3.5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  id="cbt2-sesi-kelas-filter"
-                  value={activeKelasFilter}
-                  onChange={(e) => setSesiKelasFilter(e.target.value)}
-                  className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
-                >
-                  {db.master_kelas.map((k) => (
-                    <option key={k.id_kelas} value={String(k.id_kelas)}>
-                      Kelas {k.nama_kelas}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="cbt2-sesi-tingkat-filter"
+                    className="text-[11px] font-semibold text-slate-500 whitespace-nowrap"
+                  >
+                    Tingkat
+                  </label>
+                  <select
+                    id="cbt2-sesi-tingkat-filter"
+                    value={effectiveSesiTingkat}
+                    onChange={(e) => {
+                      const nextLvl = e.target.value;
+                      setSesiTingkatFilter(nextLvl);
+                      const firstKelas = db.master_kelas
+                        .filter((k) => parseKelasTingkat(k.level_id || k.nama_kelas) === nextLvl)
+                        .sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas, 'id', { numeric: true }))[0];
+                      setSesiKelasFilter(firstKelas ? String(firstKelas.id_kelas) : '');
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                  >
+                    {sesiTingkatOptions.length === 0 ? (
+                      <option value="">Belum ada tingkat</option>
+                    ) : (
+                      sesiTingkatOptions.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          Tingkat {lvl}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="cbt2-sesi-kelas-filter"
+                    className="text-[11px] font-semibold text-slate-500 whitespace-nowrap"
+                  >
+                    Kelas
+                  </label>
+                  <select
+                    id="cbt2-sesi-kelas-filter"
+                    value={activeKelasFilter}
+                    onChange={(e) => setSesiKelasFilter(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                  >
+                    {kelasInSesiTingkat.length === 0 ? (
+                      <option value="">Belum ada kelas</option>
+                    ) : (
+                      kelasInSesiTingkat.map((k) => (
+                        <option key={k.id_kelas} value={String(k.id_kelas)}>
+                          Kelas {k.nama_kelas}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
                 <div className="relative min-w-[180px]">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input

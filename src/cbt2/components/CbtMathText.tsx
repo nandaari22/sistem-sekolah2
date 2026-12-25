@@ -186,11 +186,14 @@ export function getWaliKelasOptions(db: Cbt2Database): WaliKelasOption[] {
       seenGuruIds.add(Number(guruObj.id_guru));
 
       const kelasNames = ht.kelasName ? [ht.kelasName] : [];
-      const extraMeta = ht.kelasName
-        ? `Wali Kelas ${ht.kelasName}`
-        : ht.subjectSpecialty && ht.subjectSpecialty !== '-' && ht.subjectSpecialty !== 'Umum'
-          ? `Wali Kelas · ${ht.subjectSpecialty}`
-          : 'Wali Kelas';
+      const spec =
+        ht.subjectSpecialty && ht.subjectSpecialty !== '-' && ht.subjectSpecialty !== 'Umum'
+          ? ht.subjectSpecialty.trim()
+          : '';
+      const metaParts: string[] = [];
+      if (spec) metaParts.push(`Pengajar ${spec}`);
+      if (ht.kelasName) metaParts.push(`Kelas ${ht.kelasName}`);
+      const extraMeta = metaParts.length > 0 ? metaParts.join(' · ') : 'Pengajar';
 
       directOptions.push({
         guru: guruObj,
@@ -257,7 +260,7 @@ export function getWaliKelasOptions(db: Cbt2Database): WaliKelasOption[] {
     options.push({
       guru: g,
       kelasNames,
-      label: kelasNames.length > 0 ? `${g.nama_guru} (Wali Kelas ${kelasNames.join(', ')})` : `${g.nama_guru} (Wali Kelas)`,
+      label: kelasNames.length > 0 ? `${g.nama_guru} (Pengajar · Kelas ${kelasNames.join(', ')})` : `${g.nama_guru} (Pengajar)`,
     });
   }
   return options;
