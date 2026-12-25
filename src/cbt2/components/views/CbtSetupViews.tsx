@@ -1,0 +1,1175 @@
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  DoorOpen,
+  Edit2,
+  IdCard,
+  Layers,
+  Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import type { Cbt2Database } from '../../types/cbt2';
+import { apiFetch } from '../../lib/api';
+
+interface CbtSetupViewsProps {
+  route: 'cbtjenis' | 'cbtsesi' | 'cbtruang' | 'cbtsesisiswa' | 'cbtnomorpeserta' | 'cbtpengawas';
+  db: Cbt2Database;
+  onRefresh: () => Promise<void>;
+}
+
+export const CbtSetupViews: React.FC<CbtSetupViewsProps> = ({ route, db, onRefresh }) => {
+  const activeTp = db.master_tp.find((t) => t.active === 1)?.id_tp ?? 3;
+
+  const [msg, setMsg] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  const [jenisForm, setJenisForm] = useState<{ id_jenis?: number; nama_jenis: string; kode_jenis: string }>({
+    nama_jenis: '',
+    kode_jenis: '',
+  });
+  const [sesiForm, setSesiForm] = useState<{
+    id_sesi?: number;
+    nama_sesi: string;
+    kode_sesi: string;
+    waktu_mulai: string;
+    waktu_akhir: string;
+  }>({
+    nama_sesi: '',
+    kode_sesi: '',
+    waktu_mulai: '07:30:00',
+    waktu_akhir: '09:30:00',
+  });
+  const [ruangForm, setRuangForm] = useState<{ id_ruang?: number; nama_ruang: string; kode_ruang: string }>({
+    nama_ruang: '',
+    kode_ruang: '',
+  });
+
+  const [sesiKelasFilter, setSesiKelasFilter] = useState<string>(() =>
+    String(db.master_kelas[0]?.id_kelas ?? '')
+  );
+  const [bulkRuangId, setBulkRuangId] = useState<string>('');
+  const [bulkSesiId, setBulkSesiId] = useState<string>('');
+  const [bulkApplying, setBulkApplying] = useState(false);
+
+  const [nomorTingkatFilter, setNomorTingkatFilter] = useState<string>(() => {
+    const levels = Array.from(new Set(db.master_kelas.map((k) => k.level_id))).sort((a, b) => a - b);
+    return levels.length > 0 ? String(levels[0]) : '';
+  });
+  const [nomorKelasFilter, setNomorKelasFilter] = useState<string>('ALL');
+
+  const notify = (m: string) => {
+    setMsg(m);
+    window.setTimeout(() => setMsg((prev) => (prev === m ? '' : prev)), 3500);
+  };
+
+  // --- JENIS UJIAN ---
+  if (route === 'cbtjenis') {
+    const accentBars = [
+      'from-violet-500 to-indigo-500',
+      'from-cyan-500 to-blue-500',
+      'from-emerald-500 to-teal-500',
+      'from-amber-500 to-orange-500',
+    ];
+    return (
+      <div className="space-y-3">
+        <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-600 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <Layers className="w-5 h-5 text-violet-100" />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-violet-100">Data Ujian · Jenis Penilaian</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Jenis Ujian CBT 2</h2>
+                <p className="text-xs text-violet-100/90 mt-0.5">
+                  Kelola kategori ujian seperti PTS, PAS, PAT, Try Out, atau Ujian Sekolah.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-center min-w-[84px] shrink-0">
+              <div className="text-lg font-extrabold tabular-nums">{db.cbt_jenis.length}</div>
+              <div className="text-[11px] text-violet-100">Kategori</div>
+            </div>
+          </div>
+        </section>
+
+        {msg && (
+          <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+
+        <section className="bg-white border border-violet-200/80 rounded-xl overflow-hidden shadow-xs">
+          <div className="h-1 w-full bg-gradient-to-r from-violet-500 via-purple-500 to-indigo-500" />
+          <div className="p-3 sm:p-3.5 space-y-3">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch('/api/cbt/jenis', { method: 'POST', body: JSON.stringify(jenisForm) });
+                setJenisForm({ nama_jenis: '', kode_jenis: '' });
+                await onRefresh();
+                notify('Jenis ujian berhasil disimpan.');
+              }}
+              className="flex flex-wrap items-center gap-2 p-3 bg-gradient-to-r from-violet-50/70 via-indigo-50/40 to-white border border-violet-200/70 rounded-xl"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Nama Jenis (mis. Penilaian Tengah Semester)"
+                value={jenisForm.nama_jenis}
+                onChange={(e) => setJenisForm({ ...jenisForm, nama_jenis: e.target.value })}
+                className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Kode (PTS)"
+                value={jenisForm.kode_jenis}
+                onChange={(e) => setJenisForm({ ...jenisForm, kode_jenis: e.target.value.toUpperCase() })}
+                className="w-32 px-3 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-500"
+              />
+              {jenisForm.id_jenis && (
+                <button
+                  type="button"
+                  onClick={() => setJenisForm({ nama_jenis: '', kode_jenis: '' })}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg cursor-pointer"
+                >
+                  Batal
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-700 hover:to-indigo-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{jenisForm.id_jenis ? 'Perbarui' : 'Simpan Jenis'}</span>
+              </button>
+            </form>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 text-left">
+                    <th className="py-2 pr-3 font-semibold">Kode</th>
+                    <th className="py-2 pr-3 font-semibold">Nama Jenis Ujian</th>
+                    <th className="py-2 pr-3 font-semibold text-center">Jadwal Terkait</th>
+                    <th className="py-2 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {db.cbt_jenis.map((j, idx) => {
+                    const countJadwal = db.cbt_jadwal.filter((jd) => jd.id_jenis === j.id_jenis).length;
+                    const bar = accentBars[idx % accentBars.length];
+                    return (
+                      <tr key={j.id_jenis} className="hover:bg-violet-50/30 transition-colors">
+                        <td className="py-2 pr-3">
+                          <span className={`inline-block px-2 py-0.5 rounded-md bg-gradient-to-r ${bar} text-white font-mono font-bold text-[11px]`}>
+                            {j.kode_jenis}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-3 font-semibold text-slate-900">{j.nama_jenis}</td>
+                        <td className="py-2 pr-3 text-center font-mono text-slate-600 tabular-nums">{countJadwal}</td>
+                        <td className="py-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                setJenisForm(j);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                              title="Edit jenis"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            {confirmDeleteId === j.id_jenis ? (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await apiFetch(`/api/cbt/jenis/${j.id_jenis}`, { method: 'DELETE' });
+                                    setConfirmDeleteId(null);
+                                    await onRefresh();
+                                    notify('Jenis ujian dihapus.');
+                                  }}
+                                  className="px-2 py-1 text-[11px] font-semibold bg-rose-600 text-white rounded-md cursor-pointer"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="p-1 text-slate-500 hover:bg-slate-100 rounded-md cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(j.id_jenis)}
+                                className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                title="Hapus jenis"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // --- SESI UJIAN ---
+  if (route === 'cbtsesi') {
+    const sesiGradients = [
+      'from-indigo-500 to-blue-600',
+      'from-cyan-500 to-teal-600',
+      'from-amber-500 to-orange-600',
+      'from-violet-500 to-purple-600',
+    ];
+    return (
+      <div className="space-y-3">
+        <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-indigo-600 via-blue-600 to-cyan-600 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5 text-cyan-100" />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-cyan-100">Data Ujian · Pengaturan Waktu</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Sesi Pelaksanaan Ujian</h2>
+                <p className="text-xs text-blue-50/90 mt-0.5">
+                  Atur pembagian jam mulai dan jam selesai untuk setiap gelombang sesi ujian.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-center min-w-[84px] shrink-0">
+              <div className="text-lg font-extrabold tabular-nums">{db.cbt_sesi.length}</div>
+              <div className="text-[11px] text-cyan-100">Total Sesi</div>
+            </div>
+          </div>
+        </section>
+
+        {msg && (
+          <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+
+        <section className="bg-white border border-indigo-200/80 rounded-xl overflow-hidden shadow-xs">
+          <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-blue-500 to-cyan-500" />
+          <div className="p-3 sm:p-3.5 space-y-3">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch('/api/cbt/sesi', { method: 'POST', body: JSON.stringify(sesiForm) });
+                setSesiForm({ nama_sesi: '', kode_sesi: '', waktu_mulai: '07:30:00', waktu_akhir: '09:30:00' });
+                await onRefresh();
+                notify('Sesi ujian berhasil disimpan.');
+              }}
+              className="grid grid-cols-1 sm:grid-cols-5 gap-2 p-3 bg-gradient-to-r from-indigo-50/70 via-sky-50/40 to-white border border-indigo-200/70 rounded-xl"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Nama Sesi (Sesi 1)"
+                value={sesiForm.nama_sesi}
+                onChange={(e) => setSesiForm({ ...sesiForm, nama_sesi: e.target.value })}
+                className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Kode (S1)"
+                value={sesiForm.kode_sesi}
+                onChange={(e) => setSesiForm({ ...sesiForm, kode_sesi: e.target.value.toUpperCase() })}
+                className="px-3 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                required
+                value={sesiForm.waktu_mulai}
+                onChange={(e) => setSesiForm({ ...sesiForm, waktu_mulai: e.target.value })}
+                className="px-3 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                required
+                value={sesiForm.waktu_akhir}
+                onChange={(e) => setSesiForm({ ...sesiForm, waktu_akhir: e.target.value })}
+                className="px-3 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  className="flex-1 px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white text-xs font-semibold rounded-lg cursor-pointer shadow-xs"
+                >
+                  {sesiForm.id_sesi ? 'Perbarui' : 'Simpan Sesi'}
+                </button>
+                {sesiForm.id_sesi && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSesiForm({ nama_sesi: '', kode_sesi: '', waktu_mulai: '07:30:00', waktu_akhir: '09:30:00' })
+                    }
+                    className="p-1.5 text-slate-500 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {db.cbt_sesi.map((s, idx) => {
+                const grad = sesiGradients[idx % sesiGradients.length];
+                const pesertaCount = db.cbt_sesi_siswa.filter((x) => x.sesi_id === s.id_sesi).length;
+                return (
+                  <div
+                    key={s.id_sesi}
+                    className="rounded-xl border border-slate-200 hover:border-indigo-300 bg-white overflow-hidden shadow-xs transition-colors"
+                  >
+                    <div className={`h-1 w-full bg-gradient-to-r ${grad}`} />
+                    <div className="p-3.5 flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className={`px-2 py-0.5 rounded-md bg-gradient-to-r ${grad} text-white font-mono text-[11px] font-bold`}>
+                            {s.kode_sesi}
+                          </span>
+                          <span className="text-xs font-bold text-slate-900 truncate">{s.nama_sesi}</span>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-slate-600 font-mono tabular-nums">
+                          <Clock className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <span>
+                            {s.waktu_mulai} – {s.waktu_akhir}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          {pesertaCount} peserta terpetakan
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setSesiForm(s);
+                          }}
+                          className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                          title="Edit sesi"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        {confirmDeleteId === s.id_sesi ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiFetch(`/api/cbt/sesi/${s.id_sesi}`, { method: 'DELETE' });
+                                setConfirmDeleteId(null);
+                                await onRefresh();
+                                notify('Sesi ujian dihapus.');
+                              }}
+                              className="px-2 py-1 text-[11px] font-semibold bg-rose-600 text-white rounded-md cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="p-1 text-slate-500 hover:bg-slate-100 rounded-md cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(s.id_sesi)}
+                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            title="Hapus sesi"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // --- RUANG UJIAN ---
+  if (route === 'cbtruang') {
+    const roomGradients = [
+      'from-purple-500 to-fuchsia-600',
+      'from-teal-500 to-emerald-600',
+      'from-sky-500 to-indigo-600',
+      'from-amber-500 to-orange-600',
+    ];
+    return (
+      <div className="space-y-3">
+        <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-purple-600 via-violet-600 to-fuchsia-600 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <DoorOpen className="w-5 h-5 text-fuchsia-100" />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-fuchsia-100">Data Ujian · Lokasi Pelaksanaan</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Ruang Ujian CBT 2</h2>
+                <p className="text-xs text-purple-100/90 mt-0.5">
+                  Kelola daftar ruang laboratorium komputer atau ruang kelas ujian.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-center min-w-[84px] shrink-0">
+              <div className="text-lg font-extrabold tabular-nums">{db.cbt_ruang.length}</div>
+              <div className="text-[11px] text-fuchsia-100">Ruang Aktif</div>
+            </div>
+          </div>
+        </section>
+
+        {msg && (
+          <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+
+        <section className="bg-white border border-purple-200/80 rounded-xl overflow-hidden shadow-xs">
+          <div className="h-1 w-full bg-gradient-to-r from-purple-500 via-violet-500 to-fuchsia-500" />
+          <div className="p-3 sm:p-3.5 space-y-3">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch('/api/cbt/ruang', { method: 'POST', body: JSON.stringify(ruangForm) });
+                setRuangForm({ nama_ruang: '', kode_ruang: '' });
+                await onRefresh();
+                notify('Ruang ujian berhasil disimpan.');
+              }}
+              className="flex flex-wrap items-center gap-2 p-3 bg-gradient-to-r from-purple-50/70 via-fuchsia-50/40 to-white border border-purple-200/70 rounded-xl"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Nama Ruang (mis. Lab Komputer 1)"
+                value={ruangForm.nama_ruang}
+                onChange={(e) => setRuangForm({ ...ruangForm, nama_ruang: e.target.value })}
+                className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Kode (LAB-1)"
+                value={ruangForm.kode_ruang}
+                onChange={(e) => setRuangForm({ ...ruangForm, kode_ruang: e.target.value.toUpperCase() })}
+                className="w-36 px-3 py-1.5 text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+              />
+              {ruangForm.id_ruang && (
+                <button
+                  type="button"
+                  onClick={() => setRuangForm({ nama_ruang: '', kode_ruang: '' })}
+                  className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg cursor-pointer"
+                >
+                  Batal
+                </button>
+              )}
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-700 hover:to-fuchsia-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{ruangForm.id_ruang ? 'Perbarui' : 'Simpan Ruang'}</span>
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {db.cbt_ruang.map((r, idx) => {
+                const grad = roomGradients[idx % roomGradients.length];
+                const totalMapped = db.cbt_sesi_siswa.filter((x) => x.ruang_id === r.id_ruang).length;
+                return (
+                  <div
+                    key={r.id_ruang}
+                    className="rounded-xl border border-slate-200 hover:border-purple-300 bg-white overflow-hidden shadow-xs transition-colors"
+                  >
+                    <div className={`h-1 w-full bg-gradient-to-r ${grad}`} />
+                    <div className="p-3.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-9 h-9 rounded-lg bg-gradient-to-br ${grad} text-white flex items-center justify-center shrink-0`}>
+                          <DoorOpen className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] font-bold text-purple-700">{r.kode_ruang}</div>
+                          <div className="text-xs font-bold text-slate-900 truncate">{r.nama_ruang}</div>
+                          <div className="text-[11px] text-slate-500 tabular-nums">{totalMapped} peserta terjadwal</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            setRuangForm(r);
+                          }}
+                          className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        {confirmDeleteId === r.id_ruang ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiFetch(`/api/cbt/ruang/${r.id_ruang}`, { method: 'DELETE' });
+                                setConfirmDeleteId(null);
+                                await onRefresh();
+                                notify('Ruang ujian dihapus.');
+                              }}
+                              className="px-2 py-1 text-[11px] font-semibold bg-rose-600 text-white rounded-md cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="p-1 text-slate-500 hover:bg-slate-100 rounded-md cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(r.id_ruang)}
+                            className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // --- ATUR RUANG & SESI SISWA ---
+  if (route === 'cbtsesisiswa') {
+    const defaultRuangId = db.cbt_ruang[0]?.id_ruang ?? 1;
+    const defaultSesiId = db.cbt_sesi[0]?.id_sesi ?? 1;
+    const activeKelasFilter = db.master_kelas.some((k) => String(k.id_kelas) === sesiKelasFilter)
+      ? sesiKelasFilter
+      : String(db.master_kelas[0]?.id_kelas ?? '');
+    const activeKelas = db.master_kelas.find((k) => String(k.id_kelas) === activeKelasFilter);
+    const q = searchQuery.trim().toLowerCase();
+    const filteredSiswa = db.master_siswa.filter((s) => {
+      if (!activeKelasFilter) return false;
+      const ks = db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa && k.id_tp === activeTp);
+      if (String(ks?.id_kelas ?? '') !== activeKelasFilter) return false;
+      if (!q) return true;
+      return s.nama.toLowerCase().includes(q) || s.nis.toLowerCase().includes(q);
+    });
+
+    const applyBulkToClass = async () => {
+      if (!bulkRuangId && !bulkSesiId) {
+        notify('Pilih Ruang Ujian atau Sesi terlebih dahulu.');
+        return;
+      }
+      setBulkApplying(true);
+      try {
+        const items = filteredSiswa.map((s) => {
+          const ks = db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa && k.id_tp === activeTp);
+          const ss = db.cbt_sesi_siswa.find((x) => x.siswa_id === s.id_siswa && x.tp_id === activeTp);
+          return {
+            siswa_id: s.id_siswa,
+            kelas_id: ks?.id_kelas || activeKelas?.id_kelas || db.master_kelas[0]?.id_kelas || 1,
+            ruang_id: bulkRuangId ? Number(bulkRuangId) : ss?.ruang_id || defaultRuangId,
+            sesi_id: bulkSesiId ? Number(bulkSesiId) : ss?.sesi_id || defaultSesiId,
+          };
+        });
+        await apiFetch('/api/cbt/sesi-siswa', {
+          method: 'POST',
+          body: JSON.stringify({ items }),
+        });
+        await onRefresh();
+        const parts: string[] = [];
+        if (bulkRuangId) {
+          parts.push(db.cbt_ruang.find((r) => String(r.id_ruang) === bulkRuangId)?.nama_ruang || 'Ruang');
+        }
+        if (bulkSesiId) {
+          parts.push(db.cbt_sesi.find((se) => String(se.id_sesi) === bulkSesiId)?.nama_sesi || 'Sesi');
+        }
+        notify(`${parts.join(' · ')} diterapkan ke ${items.length} peserta kelas ${activeKelas?.nama_kelas || ''}.`);
+      } finally {
+        setBulkApplying(false);
+      }
+    };
+
+    return (
+      <div className="space-y-3">
+        <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-teal-600 via-emerald-600 to-cyan-600 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <UserCheck className="w-5 h-5 text-emerald-100" />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-emerald-100">Data Ujian · Distribusi Peserta</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Atur Ruang &amp; Sesi Peserta</h2>
+                <p className="text-xs text-teal-50/90 mt-0.5 tabular-nums">
+                  {filteredSiswa.length} peserta ditampilkan · {db.master_kelas.length} kelas tersinkron
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="rounded-xl bg-white/15 border border-white/25 px-3 py-1.5 text-center min-w-[74px]">
+                <div className="text-base font-extrabold tabular-nums">{db.cbt_ruang.length}</div>
+                <div className="text-[10px] text-emerald-100">Ruang</div>
+              </div>
+              <div className="rounded-xl bg-white/15 border border-white/25 px-3 py-1.5 text-center min-w-[74px]">
+                <div className="text-base font-extrabold tabular-nums">{db.cbt_sesi.length}</div>
+                <div className="text-[10px] text-emerald-100">Sesi</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {msg && (
+          <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+
+        <section className="bg-white border border-teal-200/80 rounded-xl overflow-hidden shadow-xs">
+          <div className="h-1 w-full bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-500" />
+          <div className="p-3 sm:p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  id="cbt2-sesi-kelas-filter"
+                  value={activeKelasFilter}
+                  onChange={(e) => setSesiKelasFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                >
+                  {db.master_kelas.map((k) => (
+                    <option key={k.id_kelas} value={String(k.id_kelas)}>
+                      Kelas {k.nama_kelas}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama / NIS..."
+                    className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await apiFetch('/api/sync-master', { method: 'POST' });
+                  await onRefresh();
+                  notify('Data kelas & siswa berhasil disinkronkan.');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Sinkronkan</span>
+              </button>
+            </div>
+
+            {filteredSiswa.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 bg-gradient-to-r from-emerald-50/80 via-teal-50/60 to-cyan-50/60 border border-teal-200 rounded-xl">
+                <div className="text-xs font-semibold text-slate-800">
+                  Terapkan massal ke kelas <span className="text-teal-800">{activeKelas?.nama_kelas || '-'}</span>{' '}
+                  <span className="text-slate-500 font-normal tabular-nums">({filteredSiswa.length} siswa)</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Pilih ruang ujian massal"
+                    value={bulkRuangId}
+                    onChange={(e) => setBulkRuangId(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
+                  >
+                    <option value="">-- Pilih Semua Ruang --</option>
+                    {db.cbt_ruang.map((r) => (
+                      <option key={r.id_ruang} value={String(r.id_ruang)}>
+                        {r.nama_ruang}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Pilih sesi massal"
+                    value={bulkSesiId}
+                    onChange={(e) => setBulkSesiId(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
+                  >
+                    <option value="">-- Pilih Semua Sesi --</option>
+                    {db.cbt_sesi.map((se) => (
+                      <option key={se.id_sesi} value={String(se.id_sesi)}>
+                        {se.nama_sesi}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={bulkApplying || (!bulkRuangId && !bulkSesiId)}
+                    onClick={applyBulkToClass}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-50 rounded-lg cursor-pointer"
+                  >
+                    {bulkApplying ? 'Menerapkan...' : 'Terapkan ke Kelas'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 text-left">
+                    <th className="py-2 pr-3 font-semibold">NIS</th>
+                    <th className="py-2 pr-3 font-semibold">Nama Siswa</th>
+                    <th className="py-2 pr-3 font-semibold">Kelas</th>
+                    <th className="py-2 pr-3 font-semibold">Ruang Ujian</th>
+                    <th className="py-2 font-semibold">Sesi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredSiswa.map((s) => {
+                    const ks = db.kelas_siswa.find((k) => k.id_siswa === s.id_siswa && k.id_tp === activeTp);
+                    const kls = db.master_kelas.find((c) => c.id_kelas === ks?.id_kelas);
+                    const ss = db.cbt_sesi_siswa.find((x) => x.siswa_id === s.id_siswa && x.tp_id === activeTp);
+                    return (
+                      <tr key={s.id_siswa} className="hover:bg-teal-50/30 transition-colors">
+                        <td className="py-2 pr-3 font-mono tabular-nums text-slate-600">{s.nis}</td>
+                        <td className="py-2 pr-3 font-semibold text-slate-900">{s.nama}</td>
+                        <td className="py-2 pr-3 text-slate-600">{kls?.nama_kelas || '-'}</td>
+                        <td className="py-1.5 pr-3">
+                          <select
+                            value={ss?.ruang_id || defaultRuangId}
+                            onChange={async (e) => {
+                              await apiFetch('/api/cbt/sesi-siswa', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  items: [
+                                    {
+                                      siswa_id: s.id_siswa,
+                                      kelas_id: kls?.id_kelas || db.master_kelas[0]?.id_kelas || 1,
+                                      ruang_id: Number(e.target.value),
+                                      sesi_id: ss?.sesi_id || defaultSesiId,
+                                    },
+                                  ],
+                                }),
+                              });
+                              await onRefresh();
+                              notify(`Ruang ${s.nama} diperbarui.`);
+                            }}
+                            className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md text-violet-800 font-medium"
+                          >
+                            {db.cbt_ruang.map((r) => (
+                              <option key={r.id_ruang} value={r.id_ruang}>
+                                {r.nama_ruang}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-1.5">
+                          <select
+                            value={ss?.sesi_id || defaultSesiId}
+                            onChange={async (e) => {
+                              await apiFetch('/api/cbt/sesi-siswa', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  items: [
+                                    {
+                                      siswa_id: s.id_siswa,
+                                      kelas_id: kls?.id_kelas || db.master_kelas[0]?.id_kelas || 1,
+                                      ruang_id: ss?.ruang_id || defaultRuangId,
+                                      sesi_id: Number(e.target.value),
+                                    },
+                                  ],
+                                }),
+                              });
+                              await onRefresh();
+                              notify(`Sesi ${s.nama} diperbarui.`);
+                            }}
+                            className="px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md text-teal-800 font-medium"
+                          >
+                            {db.cbt_sesi.map((se) => (
+                              <option key={se.id_sesi} value={se.id_sesi}>
+                                {se.nama_sesi}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // --- NOMOR PESERTA ---
+  if (route === 'cbtnomorpeserta') {
+    const formatTingkatLabel = (lvl: number) => {
+      const roman: Record<number, string> = { 7: 'VII', 8: 'VIII', 9: 'IX', 10: 'X', 11: 'XI', 12: 'XII' };
+      return roman[lvl] ? `Tingkat ${roman[lvl]} (${lvl})` : `Tingkat ${lvl}`;
+    };
+    const levelIds = Array.from(new Set(db.master_kelas.map((k) => k.level_id))).sort((a, b) => a - b);
+    const activeTingkat = levelIds.some((lvl) => String(lvl) === nomorTingkatFilter)
+      ? nomorTingkatFilter
+      : levelIds.length > 0
+      ? String(levelIds[0])
+      : '';
+    const kelasByTingkat = db.master_kelas.filter((k) => String(k.level_id) === activeTingkat);
+    const activeKelasId =
+      nomorKelasFilter === 'ALL'
+        ? 'ALL'
+        : kelasByTingkat.some((k) => String(k.id_kelas) === nomorKelasFilter)
+        ? nomorKelasFilter
+        : String(kelasByTingkat[0]?.id_kelas ?? 'ALL');
+    const activeKelasObj =
+      activeKelasId === 'ALL'
+        ? undefined
+        : kelasByTingkat.find((k) => String(k.id_kelas) === activeKelasId);
+    const kelasByTingkatIds = new Set(kelasByTingkat.map((k) => String(k.id_kelas)));
+    const findSiswaKelas = (idSiswa: number) =>
+      db.kelas_siswa.find((k) => k.id_siswa === idSiswa && k.id_tp === activeTp) ||
+      db.kelas_siswa.find((k) => k.id_siswa === idSiswa);
+    const filteredSiswa = db.master_siswa.filter((s) => {
+      if (!activeKelasId) return false;
+      const ks = findSiswaKelas(s.id_siswa);
+      const kid = String(ks?.id_kelas ?? '');
+      if (activeKelasId === 'ALL') return kelasByTingkatIds.has(kid);
+      return kid === activeKelasId;
+    });
+
+    return (
+      <div className="space-y-3">
+        <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <IdCard className="w-5 h-5 text-blue-100" />
+              </div>
+              <div>
+                <div className="text-[11px] font-semibold text-blue-100">Data Ujian · Identitas Peserta</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Nomor Peserta Ujian</h2>
+                <p className="text-xs text-blue-100/90 mt-0.5 tabular-nums">
+                  {filteredSiswa.length} peserta ditampilkan ·{' '}
+                  {activeKelasId === 'ALL'
+                    ? `Semua Kelas (${formatTingkatLabel(Number(activeTingkat))})`
+                    : `Kelas ${activeKelasObj?.nama_kelas || '-'}`}
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3.5 py-2 text-center min-w-[84px] shrink-0">
+              <div className="text-lg font-extrabold tabular-nums">{db.cbt_nomor_peserta.length}</div>
+              <div className="text-[11px] text-blue-100">Terbit</div>
+            </div>
+          </div>
+        </section>
+
+        {msg && (
+          <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+
+        <section className="bg-white border border-indigo-200/80 rounded-xl overflow-hidden shadow-xs">
+          <div className="h-1 w-full bg-gradient-to-r from-blue-500 via-indigo-500 to-violet-500" />
+          <div className="p-3 sm:p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  id="cbt2-nomor-tingkat-filter"
+                  value={activeTingkat}
+                  onChange={(e) => {
+                    const nextLvl = e.target.value;
+                    setNomorTingkatFilter(nextLvl);
+                    if (nomorKelasFilter !== 'ALL') {
+                      const firstKelas = db.master_kelas.find((k) => String(k.level_id) === nextLvl);
+                      setNomorKelasFilter(firstKelas ? String(firstKelas.id_kelas) : 'ALL');
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                >
+                  {levelIds.map((lvl) => (
+                    <option key={lvl} value={String(lvl)}>
+                      {formatTingkatLabel(lvl)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  id="cbt2-nomor-kelas-filter"
+                  value={activeKelasId}
+                  onChange={(e) => setNomorKelasFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                >
+                  <option value="ALL">Semua Kelas</option>
+                  {kelasByTingkat.map((k) => (
+                    <option key={k.id_kelas} value={String(k.id_kelas)}>
+                      Kelas {k.nama_kelas}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const classCounter = new Map<string, number>();
+                  const items = filteredSiswa.map((s) => {
+                    const ks = findSiswaKelas(s.id_siswa);
+                    const kls = db.master_kelas.find((c) => c.id_kelas === ks?.id_kelas);
+                    const ss = db.cbt_sesi_siswa.find((x) => x.siswa_id === s.id_siswa && x.tp_id === activeTp);
+                    const kKey = String(kls?.id_kelas ?? '0');
+                    const seq = (classCounter.get(kKey) ?? 0) + 1;
+                    classCounter.set(kKey, seq);
+                    return {
+                      id_siswa: s.id_siswa,
+                      nomor_peserta: `${String(ss?.ruang_id || 1).padStart(2, '0')}-${kls?.kode_kelas || '00'}-${String(seq).padStart(3, '0')}`,
+                    };
+                  });
+                  if (items.length === 0) {
+                    notify('Tidak ada peserta pada pilihan ini.');
+                    return;
+                  }
+                  await apiFetch('/api/cbt/nomor-peserta', { method: 'POST', body: JSON.stringify({ items }) });
+                  await onRefresh();
+                  notify(
+                    activeKelasId === 'ALL'
+                      ? `Nomor peserta semua kelas (${formatTingkatLabel(Number(activeTingkat))}) berhasil digenerate.`
+                      : `Nomor peserta kelas ${activeKelasObj?.nama_kelas || ''} berhasil digenerate.`
+                  );
+                }}
+                className="px-3.5 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-semibold rounded-lg cursor-pointer shadow-xs"
+              >
+                Generate Nomor Otomatis
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 text-left">
+                    <th className="py-2 pr-3 font-semibold">NIS</th>
+                    <th className="py-2 pr-3 font-semibold">Nama Siswa</th>
+                    <th className="py-2 pr-3 font-semibold">Kelas</th>
+                    <th className="py-2 font-semibold">Nomor Peserta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredSiswa.map((s) => {
+                    const ks = findSiswaKelas(s.id_siswa);
+                    const kls = db.master_kelas.find((c) => c.id_kelas === ks?.id_kelas);
+                    const np = db.cbt_nomor_peserta.find((n) => n.id_siswa === s.id_siswa && n.id_tp === activeTp);
+                    return (
+                      <tr key={s.id_siswa} className="hover:bg-blue-50/30 transition-colors">
+                        <td className="py-2 pr-3 font-mono tabular-nums text-slate-600">{s.nis}</td>
+                        <td className="py-2 pr-3 font-semibold text-slate-900">{s.nama}</td>
+                        <td className="py-2 pr-3 text-slate-600">{kls?.nama_kelas || '-'}</td>
+                        <td className="py-1.5">
+                          <input
+                            key={`${s.id_siswa}-${np?.nomor_peserta || ''}`}
+                            type="text"
+                            defaultValue={np?.nomor_peserta || ''}
+                            placeholder="Belum diatur"
+                            onBlur={async (e) => {
+                              await apiFetch('/api/cbt/nomor-peserta', {
+                                method: 'POST',
+                                body: JSON.stringify({ items: [{ id_siswa: s.id_siswa, nomor_peserta: e.target.value }] }),
+                              });
+                              await onRefresh();
+                            }}
+                            className="px-2.5 py-1 text-xs font-mono font-bold text-indigo-800 bg-indigo-50/40 focus:bg-white border border-slate-300 rounded-md w-44"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  // --- PENGAWAS ---
+  const cardTopBars = [
+    'from-indigo-500 via-blue-500 to-cyan-500',
+    'from-violet-500 via-purple-500 to-fuchsia-500',
+    'from-emerald-500 via-teal-500 to-cyan-500',
+    'from-amber-500 via-orange-500 to-rose-500',
+  ];
+
+  return (
+    <div className="space-y-3">
+      <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-slate-800 via-indigo-800 to-violet-700 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl cbt-float-orb"
+        />
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5 text-indigo-100" />
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold text-indigo-200">Data Ujian · Penugasan Pengawas</div>
+              <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Atur Pengawas Ruang Ujian</h2>
+              <p className="text-xs text-indigo-100/90 mt-0.5">
+                Tentukan guru pengawas yang bertugas memantau setiap jadwal pelaksanaan ujian CBT 2.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3 py-1.5 text-center min-w-[74px]">
+              <div className="text-base font-extrabold tabular-nums">{db.cbt_jadwal.length}</div>
+              <div className="text-[10px] text-indigo-100">Jadwal</div>
+            </div>
+            <div className="rounded-xl bg-white/15 border border-white/25 px-3 py-1.5 text-center min-w-[74px]">
+              <div className="text-base font-extrabold tabular-nums">{db.master_guru.length}</div>
+              <div className="text-[10px] text-indigo-100">Guru</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {msg && (
+        <div className="px-3.5 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium rounded-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{msg}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3">
+        {db.cbt_jadwal.map((j, idx) => {
+          const bank = db.cbt_bank_soal.find((b) => b.id_bank === j.id_bank);
+          const mapel = db.master_mapel.find((m) => m.id_mapel === bank?.bank_mapel_id);
+          const pws = db.cbt_pengawas.find((p) => p.id_jadwal === j.id_jadwal);
+          const assignedCount = pws?.id_guru.length || 0;
+          const bar = cardTopBars[idx % cardTopBars.length];
+          return (
+            <section
+              key={j.id_jadwal}
+              className="bg-white border border-slate-200 hover:border-indigo-300 rounded-xl overflow-hidden shadow-xs transition-colors"
+            >
+              <div className={`h-1 w-full bg-gradient-to-r ${bar}`} />
+              <div className="p-3 sm:p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500 tabular-nums">
+                    <span className="font-mono font-bold text-indigo-700">{bank?.bank_kode || '-'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{j.tgl_mulai} s/d {j.tgl_selesai}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-emerald-700">{assignedCount} pengawas</span>
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 mt-0.5 truncate">
+                    {mapel?.nama_mapel || bank?.bank_nama || `Jadwal #${j.id_jadwal}`}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {db.master_guru.map((g) => {
+                    const checked = pws?.id_guru.includes(g.id_guru) ?? false;
+                    return (
+                      <label
+                        key={g.id_guru}
+                        className={`flex items-center gap-1.5 text-xs border px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
+                            : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={async (e) => {
+                            const prev = pws?.id_guru || [];
+                            const next = e.target.checked
+                              ? [...prev, g.id_guru]
+                              : prev.filter((id) => id !== g.id_guru);
+                            await apiFetch('/api/cbt/pengawas', {
+                              method: 'POST',
+                              body: JSON.stringify({ id_jadwal: j.id_jadwal, id_ruang: 1, id_sesi: 1, id_guru: next }),
+                            });
+                            await onRefresh();
+                            notify('Pengawas ujian berhasil diperbarui.');
+                          }}
+                        />
+                        <Users className="w-3 h-3 text-slate-400" />
+                        <span>{g.nama_guru}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
