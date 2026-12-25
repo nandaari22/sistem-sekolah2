@@ -803,9 +803,10 @@ function renderLayoutStart(array $user, string $effectiveMenu, string $activeNav
       .nav-item:hover, .nav-item:active, .nav-item:hover .nav-icon-chip { transform: none !important; }
     }
     @media print {
+      .no-print,
       .print\:hidden { display: none !important; }
       .print\:p-0 { padding: 0 !important; }
-      body { background: #ffffff !important; background-image: none !important; display: block !important; }
+      body { background: #ffffff !important; background-image: none !important; display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
   </style>
 </head>

@@ -1811,7 +1811,7 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                     className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:border-teal-500 outline-none"
                   >
                     {waliKelasOptions.length === 0 ? (
-                      <option value="">-- Belum ada data Wali Kelas --</option>
+                      <option value="">-- Belum ada data Wali Kelas di aplikasi utama --</option>
                     ) : (
                       waliKelasOptions.map((wk) => (
                         <option key={wk.guru.id_guru} value={wk.guru.id_guru}>
@@ -1819,6 +1819,14 @@ export const CbtBankSoalView: React.FC<CbtBankSoalViewProps> = ({ db, onRefresh 
                         </option>
                       ))
                     )}
+                    {Boolean(bankModal.id_bank) &&
+                      Boolean(bankModal.bank_guru_id) &&
+                      !waliKelasOptions.some((wk) => wk.guru.id_guru === bankModal.bank_guru_id) && (() => {
+                        const prevGuru = db.master_guru.find((g) => g.id_guru === bankModal.bank_guru_id);
+                        return prevGuru ? (
+                          <option value={prevGuru.id_guru}>{prevGuru.nama_guru}</option>
+                        ) : null;
+                      })()}
                   </select>
                 </div>
                 <div>

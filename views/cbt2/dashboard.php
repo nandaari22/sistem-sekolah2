@@ -32,12 +32,16 @@ $barColors = [
     'from-indigo-500 to-blue-400',
 ];
 
+$masterKelasList = array_values($cbt2Db['master_kelas'] ?? []);
+$kelasSiswaList = array_values($cbt2Db['kelas_siswa'] ?? []);
 $allJadwal = array_values($cbt2Db['cbt_jadwal'] ?? []);
 $activeJadwal = array_values(array_filter($allJadwal, static fn(array $j): bool => (int)($j['status'] ?? 0) === 1));
 $tokenInfo = is_array($cbt2Db['cbt_token'] ?? null) ? $cbt2Db['cbt_token'] : [];
-$runningTexts = is_array($cbt2Db['running_text'] ?? null) ? $cbt2Db['running_text'] : [];
 
 $jadwalPhase = static function (array $j, string $todayIso): string {
+    if ((int)($j['status'] ?? 0) !== 1) {
+        return 'nonaktif';
+    }
     $mulai = substr((string)($j['tgl_mulai'] ?? ''), 0, 10);
     $selesai = substr((string)($j['tgl_selesai'] ?? ''), 0, 10);
     if ($mulai !== '' && $todayIso < $mulai) {
@@ -49,11 +53,65 @@ $jadwalPhase = static function (array $j, string $todayIso): string {
     return 'berlangsung';
 };
 
+// Replicate getMatchingBankClasses() from src/cbt2/lib/jadwalSync.ts
+$matchBankClasses = static function (?array $bank) use ($cbt2KelasMap, $masterKelasList): array {
+    if (!is_array($bank)) {
+        return [];
+    }
+    $explicitIds = cbt2ExtractBankKelasIds($bank);
+    $explicit = [];
+    foreach ($explicitIds as $kid) {
+        if (isset($cbt2KelasMap[$kid])) {
+            $explicit[] = $cbt2KelasMap[$kid];
+        }
+    }
+    if (count($explicit) > 0) {
+        return $explicit;
+    }
+    $bankLvl = cbt2ParseLevelKey((string)($bank['bank_level'] ?? ''));
+    if ($bankLvl !== '') {
+        $byLevel = [];
+        foreach ($masterKelasList as $mk) {
+            if (cbt2ParseLevelKey((string)($mk['level_id'] ?? ($mk['nama_kelas'] ?? ''))) === $bankLvl) {
+                $byLevel[] = $mk;
+            }
+        }
+        if (count($byLevel) > 0) {
+            return $byLevel;
+        }
+    }
+    return $masterKelasList;
+};
+
+// Helper to get unique student IDs inside a class (matching jumlah_siswa -> kelas_siswa fallback)
+$getClassStudentIds = static function (array $kelasRow) use ($kelasSiswaList): array {
+    $kid = (int)($kelasRow['id_kelas'] ?? 0);
+    $rawIds = [];
+    if (is_array($kelasRow['jumlah_siswa'] ?? null) && count($kelasRow['jumlah_siswa']) > 0) {
+        foreach ($kelasRow['jumlah_siswa'] as $sid) {
+            $sidInt = (int)$sid;
+            if ($sidInt > 0) {
+                $rawIds[] = $sidInt;
+            }
+        }
+    } else {
+        foreach ($kelasSiswaList as $ks) {
+            if ((int)($ks['id_kelas'] ?? 0) === $kid) {
+                $sidInt = (int)($ks['id_siswa'] ?? 0);
+                if ($sidInt > 0) {
+                    $rawIds[] = $sidInt;
+                }
+            }
+        }
+    }
+    return array_values(array_unique($rawIds));
+};
+
 $totalBank = count($cbt2Db['cbt_bank_soal'] ?? []);
 $totalSoal = count($cbt2Db['cbt_soal'] ?? []);
 $totalPeserta = count($cbt2Db['master_siswa'] ?? []);
 $totalRuang = count($cbt2Db['cbt_ruang'] ?? []);
-$totalKelas = count($cbt2Db['master_kelas'] ?? []);
+$totalKelas = count($masterKelasList);
 $totalGuru = count($cbt2Db['master_guru'] ?? []);
 $totalSesi = count($cbt2Db['cbt_sesi'] ?? []);
 
@@ -65,14 +123,28 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
   $siswa = $cbt2CurrentSiswa;
   $siswaIdInt = (int)($siswa['id_siswa'] ?? 0);
 
-  // Active student schedules matching student's class
-  $myJadwal = array_values(array_filter($activeJadwal, static function (array $j) use ($cbt2BankMap, $cbt2CurrentKelasId, $cbt2IsClassAccount): bool {
+  // Active student schedules matching student's class (sync with getActiveStudentJadwal)
+  $myJadwal = array_values(array_filter($activeJadwal, static function (array $j) use ($cbt2BankMap, $cbt2CurrentKelasId, $cbt2IsClassAccount, $matchBankClasses): bool {
+      $bank = $cbt2BankMap[(string)($j['id_bank'] ?? '')] ?? null;
+      if (!is_array($bank)) {
+          return false;
+      }
       if ($cbt2IsClassAccount && $cbt2CurrentKelasId === '') {
           return true;
       }
-      $bank = $cbt2BankMap[(string)($j['id_bank'] ?? '')] ?? [];
-      $kelasIds = cbt2ExtractBankKelasIds($bank);
-      return count($kelasIds) === 0 || ($cbt2CurrentKelasId !== '' && in_array($cbt2CurrentKelasId, $kelasIds, true));
+      if ($cbt2CurrentKelasId === '') {
+          return true;
+      }
+      $targetClasses = $matchBankClasses($bank);
+      if (count($targetClasses) === 0) {
+          return true;
+      }
+      foreach ($targetClasses as $tc) {
+          if ((string)($tc['id_kelas'] ?? '') === $cbt2CurrentKelasId) {
+              return true;
+          }
+      }
+      return false;
   }));
 
   $durasiByJadwal = [];
@@ -184,6 +256,15 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
       ? strtoupper(substr($studentWords[0], 0, 1) . substr($studentWords[1], 0, 1))
       : strtoupper(substr($studentWords[0], 0, 2));
 
+  $rawStudentPhoto = trim((string)($siswa['foto'] ?? ''));
+  $hasDirectPhoto = $rawStudentPhoto !== '' && (
+      strpos($rawStudentPhoto, 'http://') === 0
+      || strpos($rawStudentPhoto, 'https://') === 0
+      || strpos($rawStudentPhoto, 'data:') === 0
+      || is_file(dirname(__DIR__, 2) . '/' . ltrim($rawStudentPhoto, '/'))
+      || is_file(dirname(__DIR__, 2) . '/public/' . ltrim($rawStudentPhoto, '/'))
+  );
+
   $visiblePostsSiswa = array_values(array_filter($cbt2Db['post'] ?? [], static function (array $p): bool {
       $k = strtolower(trim((string)($p['kepada'] ?? '')));
       return $k === '' || $k === 'all' || $k === 'semua' || strpos($k, 'siswa') !== false || strpos($k, 'peserta') !== false;
@@ -202,8 +283,8 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
         <div class="flex items-center gap-3 min-w-0">
           <div class="relative shrink-0">
             <div class="w-16 h-16 rounded-2xl ring-2 ring-white/60 shadow-md bg-white/20 flex items-center justify-center font-display text-lg font-extrabold text-white overflow-hidden">
-              <?php if (!empty($siswa['foto']) && is_file(dirname(__DIR__) . '/public' . (string)$siswa['foto'])): ?>
-                <img src="<?= e((string)$siswa['foto']) ?>" alt="<?= e($studentDisplayName) ?>" class="w-full h-full object-cover">
+              <?php if ($hasDirectPhoto): ?>
+                <img src="<?= e($rawStudentPhoto) ?>" alt="<?= e($studentDisplayName) ?>" class="w-full h-full object-cover" referrerpolicy="no-referrer">
               <?php else: ?>
                 <span><?= e($studentInitials) ?></span>
               <?php endif; ?>
@@ -474,34 +555,102 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
   </div>
 <?php else: ?>
   <?php
-  // --- ADMIN & GURU DASHBOARD ---
-  $siswaUjianCount = count(array_filter($cbt2Db['cbt_durasi_siswa'] ?? [], static fn(array $d): bool => (int)($d['status'] ?? 0) === 1));
-  $siswaSelesaiCount = count(array_filter($cbt2Db['cbt_durasi_siswa'] ?? [], static fn(array $d): bool => (int)($d['status'] ?? 0) === 2));
-  $totalTracked = max($totalPeserta, $siswaUjianCount + $siswaSelesaiCount, 1);
-  $pctRunning = min(100, (int)round(($siswaUjianCount / $totalTracked) * 100));
-  $pctDone = min(100, (int)round(($siswaSelesaiCount / $totalTracked) * 100));
+  // --- ADMIN & GURU DASHBOARD (Mirror 1:1 DashboardView.tsx) ---
+  $durasiAll = array_values($cbt2Db['cbt_durasi_siswa'] ?? []);
+  $siswaUjianCount = count(array_filter($durasiAll, static fn(array $d): bool => (int)($d['status'] ?? 0) === 1));
+  $siswaSelesaiCount = count(array_filter($durasiAll, static fn(array $d): bool => (int)($d['status'] ?? 0) === 2));
 
-  $kelasCounts = [];
-  $maxKelasSiswa = 1;
-  foreach (($cbt2Db['master_kelas'] ?? []) as $mk) {
-      $kid = (string)($mk['id_kelas'] ?? '');
-      $cnt = is_array($mk['jumlah_siswa'] ?? null) ? count($mk['jumlah_siswa']) : 0;
-      if ($cnt === 0) {
-          foreach (($cbt2Db['kelas_siswa'] ?? []) as $ks) {
-              if ((string)($ks['id_kelas'] ?? '') === $kid) {
-                  $cnt++;
-              }
+  // Build scheduledExamStats identical to DashboardView.tsx
+  $scheduledExamStats = [];
+  $allScheduledIds = [];
+
+  foreach ($allJadwal as $j) {
+      $idJadwal = (int)($j['id_jadwal'] ?? 0);
+      $bank = $cbt2BankMap[(string)($j['id_bank'] ?? '')] ?? null;
+      $mapel = is_array($bank) ? ($cbt2MapelMap[(string)($bank['bank_mapel_id'] ?? '')] ?? null) : null;
+      $jenis = $cbt2JenisMap[(string)($j['id_jenis'] ?? '')] ?? null;
+      $targetClasses = $matchBankClasses(is_array($bank) ? $bank : null);
+
+      $durRows = array_values(array_filter($durasiAll, static fn(array $d): bool => (int)($d['id_jadwal'] ?? 0) === $idJadwal));
+      $statusBySiswa = [];
+      foreach ($durRows as $d) {
+          $sid = (int)($d['id_siswa'] ?? 0);
+          $st = (int)($d['status'] ?? 0);
+          if ($sid > 0 && $st > ($statusBySiswa[$sid] ?? 0)) {
+              $statusBySiswa[$sid] = $st;
           }
       }
-      if ($cnt > $maxKelasSiswa) {
-          $maxKelasSiswa = $cnt;
+
+      $uniqueIds = [];
+      $classRows = [];
+      foreach ($targetClasses as $kRow) {
+          $classIds = $getClassStudentIds($kRow);
+          $doneInClass = 0;
+          $runningInClass = 0;
+          foreach ($classIds as $sid) {
+              $uniqueIds[$sid] = true;
+              $allScheduledIds[$sid] = true;
+              $st = $statusBySiswa[$sid] ?? 0;
+              if ($st === 2) {
+                  $doneInClass++;
+              } elseif ($st === 1) {
+                  $runningInClass++;
+              }
+          }
+          $classRows[] = [
+              'idKelas' => (int)($kRow['id_kelas'] ?? 0),
+              'namaKelas' => (string)($kRow['nama_kelas'] ?? ('Kelas ' . (string)($kRow['id_kelas'] ?? '-'))),
+              'jumlahSiswa' => count($classIds),
+              'selesai' => $doneInClass,
+              'berjalan' => $runningInClass,
+          ];
       }
-      $kelasCounts[] = [
-          'id_kelas' => $kid,
-          'nama_kelas' => (string)($mk['nama_kelas'] ?? ('Kelas ' . $kid)),
-          'count' => $cnt,
+
+      $totalSiswaEx = count($uniqueIds);
+      $selesaiEx = count(array_filter($durRows, static fn(array $d): bool => (int)($d['status'] ?? 0) === 2));
+      $berjalanEx = count(array_filter($durRows, static fn(array $d): bool => (int)($d['status'] ?? 0) === 1));
+      $belumEx = max(0, $totalSiswaEx - $selesaiEx - $berjalanEx);
+
+      $scheduledExamStats[] = [
+          'idJadwal' => $idJadwal,
+          'status' => (int)($j['status'] ?? 0),
+          'namaMapel' => (string)($mapel['nama_mapel'] ?? $bank['bank_nama'] ?? $bank['bank_kode'] ?? ('Jadwal #' . $idJadwal)),
+          'kodeBank' => (string)($bank['bank_kode'] ?? ''),
+          'kodeJenis' => (string)($jenis['kode_jenis'] ?? $jenis['nama_jenis'] ?? 'Ujian'),
+          'tglMulai' => (string)($j['tgl_mulai'] ?? ''),
+          'tglSelesai' => (string)($j['tgl_selesai'] ?? ''),
+          'classRows' => $classRows,
+          'totalSiswa' => $totalSiswaEx,
+          'selesai' => $selesaiEx,
+          'berjalan' => $berjalanEx,
+          'belum' => $belumEx,
       ];
   }
+
+  usort($scheduledExamStats, static function (array $a, array $b): int {
+      if ($a['status'] !== $b['status']) {
+          return $b['status'] <=> $a['status'];
+      }
+      return strcmp($b['tglMulai'], $a['tglMulai']);
+  });
+
+  $totalScheduledUnique = count($allScheduledIds);
+  $requestedJadwalStat = trim((string)($_GET['jadwal_stat'] ?? 'ALL'));
+  $activeSelectedJadwalId = 'ALL';
+  $activeSelectedJadwal = null;
+  if ($requestedJadwalStat !== '' && $requestedJadwalStat !== 'ALL') {
+      foreach ($scheduledExamStats as $stItem) {
+          if ((string)$stItem['idJadwal'] === $requestedJadwalStat) {
+              $activeSelectedJadwalId = (string)$stItem['idJadwal'];
+              $activeSelectedJadwal = $stItem;
+              break;
+          }
+      }
+  }
+  $defaultSubtitle = count($scheduledExamStats) . ' ujian terjadwal · ' . $totalScheduledUnique . ' peserta';
+  $initialSubtitle = $activeSelectedJadwal !== null
+      ? $activeSelectedJadwal['totalSiswa'] . ' siswa · ' . count($activeSelectedJadwal['classRows']) . ' kelas terjadwal'
+      : $defaultSubtitle;
 
   $quickActions = $cbt2IsAdmin
       ? [
@@ -650,7 +799,7 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
       </div>
     </section>
 
-    <!-- Main Content Grid: Jadwal Aktif + Sebaran Kelas & Progres -->
+    <!-- Main Content Grid: Jadwal Aktif + Sebaran Peserta & Progres -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
       <section class="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs cbt2-fade-up cbt2-stagger-3">
         <div class="h-1 w-full bg-gradient-to-r from-indigo-500 via-sky-500 to-teal-500"></div>
@@ -687,20 +836,19 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
                 $bank = $cbt2BankMap[(string)($j['id_bank'] ?? '')] ?? [];
                 $mapel = $cbt2MapelMap[(string)($bank['bank_mapel_id'] ?? '')] ?? [];
                 $jenis = $cbt2JenisMap[(string)($j['id_jenis'] ?? '')] ?? [];
-                $kelasIds = cbt2ExtractBankKelasIds($bank);
+                $targetClasses = $matchBankClasses(is_array($bank) ? $bank : null);
                 $targetIds = [];
-                foreach ($kelasIds as $kid) {
-                    $kObj = $cbt2KelasMap[$kid] ?? null;
-                    if (is_array($kObj['jumlah_siswa'] ?? null)) {
-                        foreach ($kObj['jumlah_siswa'] as $sid) {
-                            $targetIds[(string)$sid] = true;
-                        }
+                $targetClassNames = [];
+                foreach ($targetClasses as $tc) {
+                    $targetClassNames[] = (string)($tc['nama_kelas'] ?? ('Kelas ' . (string)($tc['id_kelas'] ?? '-')));
+                    foreach ($getClassStudentIds($tc) as $sid) {
+                        $targetIds[$sid] = true;
                     }
                 }
                 $targetTotal = count($targetIds) > 0 ? count($targetIds) : max($totalPeserta, 1);
                 $runningNow = 0;
                 $doneNow = 0;
-                foreach (($cbt2Db['cbt_durasi_siswa'] ?? []) as $dRow) {
+                foreach ($durasiAll as $dRow) {
                     if ((int)($dRow['id_jadwal'] ?? 0) === $idJadwal) {
                         if ((int)($dRow['status'] ?? 0) === 1) {
                             $runningNow++;
@@ -736,7 +884,7 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
                             <?= e((string)($mapel['nama_mapel'] ?? $bank['bank_nama'] ?? '-')) ?>
                           </div>
                           <div class="text-[11px] text-slate-500 truncate mt-0.5">
-                            <?= count($kelasIds) > 0 ? e(cbt2FormatKelasNames($kelasIds, $cbt2KelasMap)) : 'Tingkat ' . e((string)($bank['bank_level'] ?? '-')) ?>
+                            <?= count($targetClassNames) > 0 ? e(implode(', ', $targetClassNames)) : 'Tingkat ' . e((string)($bank['bank_level'] ?? '-')) ?>
                           </div>
                         </div>
                       </div>
@@ -768,48 +916,190 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
         </div>
       </section>
 
-      <!-- Live Synced Class Distribution & Exam Progress -->
-      <section class="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-xs space-y-3 cbt2-fade-up cbt2-stagger-4">
-        <div class="flex items-center justify-between">
-          <div>
-            <h2 class="font-display text-sm sm:text-base font-bold text-slate-900">Sebaran Peserta &amp; Progres</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Data kelas tersinkron langsung</p>
-          </div>
-          <i data-lucide="clock" class="w-4 h-4 text-teal-600"></i>
-        </div>
-
-        <div class="space-y-2.5">
-          <?php foreach ($kelasCounts as $kIdx => $kc):
-            $wPct = max(8, (int)round(($kc['count'] / $maxKelasSiswa) * 100));
-            $grad = $barColors[$kIdx % count($barColors)];
-          ?>
-            <div class="space-y-1">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-slate-800"><?= e($kc['nama_kelas']) ?></span>
-                <span class="font-mono font-bold text-slate-600 tabular-nums"><?= $kc['count'] ?> siswa</span>
-              </div>
-              <div class="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                <div class="h-full rounded-full bg-gradient-to-r <?= e($grad) ?> cbt2-bar-grow" style="width: <?= $wPct ?>%"></div>
+      <!-- Scheduled Exam Participant Distribution (Mirror 1:1 DashboardView.tsx) -->
+      <section class="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs flex flex-col cbt2-fade-up cbt2-stagger-4">
+        <div class="h-1 w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 shrink-0"></div>
+        <div class="p-3 sm:p-3.5 flex flex-col flex-1 min-h-0 gap-3">
+          <div class="flex items-start justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <i data-lucide="users" class="w-4 h-4"></i>
+              </span>
+              <div class="min-w-0">
+                <h2 class="font-display text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
+                  Sebaran Peserta &amp; Progres
+                </h2>
+                <p id="cbt2-sebaran-subtitle" data-default-subtitle="<?= e($defaultSubtitle) ?>" class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                  <?= e($initialSubtitle) ?>
+                </p>
               </div>
             </div>
-          <?php endforeach; ?>
-        </div>
-
-        <div class="pt-3 border-t border-slate-100 space-y-2">
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-medium text-slate-600">Sedang Mengerjakan</span>
-            <span class="font-mono font-bold text-amber-600 tabular-nums"><?= $siswaUjianCount ?> (<?= $pctRunning ?>%)</span>
-          </div>
-          <div class="h-1.5 w-full rounded-full bg-amber-50 overflow-hidden">
-            <div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 cbt2-bar-grow" style="width: <?= max($pctRunning, $siswaUjianCount > 0 ? 6 : 0) ?>%"></div>
+            <i data-lucide="clock" class="w-4 h-4 text-teal-600 shrink-0 mt-1"></i>
           </div>
 
-          <div class="flex items-center justify-between text-xs">
-            <span class="font-medium text-slate-600">Selesai Ujian</span>
-            <span class="font-mono font-bold text-emerald-600 tabular-nums"><?= $siswaSelesaiCount ?> (<?= $pctDone ?>%)</span>
-          </div>
-          <div class="h-1.5 w-full rounded-full bg-emerald-50 overflow-hidden">
-            <div class="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 cbt2-bar-grow" style="width: <?= max($pctDone, $siswaSelesaiCount > 0 ? 6 : 0) ?>%"></div>
+          <?php if (count($scheduledExamStats) > 0): ?>
+            <div class="shrink-0">
+              <select
+                id="cbt2-sebaran-select"
+                aria-label="Filter Sebaran Peserta Berdasarkan Jadwal Ujian"
+                class="w-full px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/25 focus:border-teal-500 cursor-pointer"
+              >
+                <option value="ALL" <?= $activeSelectedJadwalId === 'ALL' ? 'selected' : '' ?>>
+                  Semua Ujian Terjadwal (<?= count($scheduledExamStats) ?>)
+                </option>
+                <?php foreach ($scheduledExamStats as $exOpt): ?>
+                  <option
+                    value="<?= (int)$exOpt['idJadwal'] ?>"
+                    data-subtitle="<?= e($exOpt['totalSiswa'] . ' siswa · ' . count($exOpt['classRows']) . ' kelas terjadwal') ?>"
+                    <?= $activeSelectedJadwalId === (string)$exOpt['idJadwal'] ? 'selected' : '' ?>
+                  >
+                    <?= e($exOpt['namaMapel']) ?> (<?= e($exOpt['kodeJenis']) ?>) — <?= (int)$exOpt['totalSiswa'] ?> siswa
+                  </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+          <?php endif; ?>
+
+          <div class="max-h-[320px] overflow-y-auto pr-1 space-y-2.5 flex-1">
+            <?php if (count($scheduledExamStats) === 0): ?>
+              <div class="py-8 px-3 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200 space-y-2">
+                <i data-lucide="calendar" class="w-6 h-6 mx-auto text-slate-300"></i>
+                <p class="font-medium text-slate-600">Belum ada ujian yang dijadwalkan.</p>
+                <a
+                  href="index.php?menu=ujian-cbt-2-cbtjadwal"
+                  class="inline-block px-3 py-1.5 text-[11px] font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg"
+                >
+                  Kelola Jadwal Ujian
+                </a>
+              </div>
+            <?php else: ?>
+              <!-- Mode ALL: daftar ringkas ujian terjadwal (bisa di-klik untuk lihat detail per kelas) -->
+              <div id="cbt2-sebaran-view-all" class="space-y-2.5 <?= $activeSelectedJadwalId === 'ALL' ? '' : 'hidden' ?>">
+                <?php foreach ($scheduledExamStats as $idx => $ex):
+                  $denom = max($ex['totalSiswa'], 1);
+                  $donePctEx = $ex['totalSiswa'] > 0 ? min(100, (int)round(($ex['selesai'] / $denom) * 100)) : 0;
+                  $runPctEx = $ex['totalSiswa'] > 0 ? min(100 - $donePctEx, (int)round(($ex['berjalan'] / $denom) * 100)) : 0;
+                  $accentEx = $barColors[$idx % count($barColors)];
+                  $classSummaryParts = array_map(
+                      static fn(array $c): string => $c['namaKelas'] . ': ' . $c['jumlahSiswa'],
+                      $ex['classRows']
+                  );
+                ?>
+                  <button
+                    type="button"
+                    data-select-jadwal="<?= (int)$ex['idJadwal'] ?>"
+                    class="w-full text-left rounded-lg border border-slate-200/90 hover:border-teal-300 bg-slate-50/50 hover:bg-white p-2.5 space-y-1.5 transition-colors cursor-pointer"
+                  >
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
+                          <span class="font-bold text-teal-700"><?= e($ex['kodeJenis']) ?></span>
+                          <span>·</span>
+                          <span class="<?= $ex['status'] === 1 ? 'text-emerald-700 font-semibold' : 'text-slate-500' ?>">
+                            <?= $ex['status'] === 1 ? 'Aktif' : 'Nonaktif' ?>
+                          </span>
+                        </div>
+                        <div class="text-xs font-bold text-slate-900 truncate mt-0.5">
+                          <?= e($ex['namaMapel']) ?>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs font-bold text-slate-800 tabular-nums shrink-0">
+                        <?= (int)$ex['totalSiswa'] ?> siswa
+                      </span>
+                    </div>
+
+                    <div class="text-[11px] text-slate-500 truncate tabular-nums">
+                      <?= count($classSummaryParts) > 0 ? e(implode(' · ', $classSummaryParts)) : 'Belum ada kelas target' ?>
+                    </div>
+
+                    <div class="h-1.5 w-full rounded-full bg-slate-200/70 overflow-hidden flex">
+                      <?php if ($donePctEx > 0): ?>
+                        <div class="h-full bg-gradient-to-r <?= e($accentEx) ?> cbt2-bar-grow" style="width: <?= $donePctEx ?>%"></div>
+                      <?php endif; ?>
+                      <?php if ($runPctEx > 0): ?>
+                        <div class="h-full bg-gradient-to-r from-amber-400 to-orange-500 cbt2-bar-grow" style="width: <?= $runPctEx ?>%"></div>
+                      <?php endif; ?>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+                      <span><?= (int)$ex['selesai'] ?> selesai · <?= (int)$ex['berjalan'] ?> berjalan · <?= (int)$ex['belum'] ?> belum</span>
+                      <span class="font-mono shrink-0 ml-2"><?= e(cbt2FormatDateId($ex['tglMulai'])) ?></span>
+                    </div>
+                  </button>
+                <?php endforeach; ?>
+              </div>
+
+              <!-- Mode Detail per Jadwal Terpilih -->
+              <?php foreach ($scheduledExamStats as $ex):
+                $isCurrentDetail = $activeSelectedJadwalId === (string)$ex['idJadwal'];
+                $maxClassInExam = 1;
+                foreach ($ex['classRows'] as $cr) {
+                    if ($cr['jumlahSiswa'] > $maxClassInExam) {
+                        $maxClassInExam = $cr['jumlahSiswa'];
+                    }
+                }
+              ?>
+                <div
+                  data-sebaran-detail="<?= (int)$ex['idJadwal'] ?>"
+                  class="space-y-2.5 <?= $isCurrentDetail ? '' : 'hidden' ?>"
+                >
+                  <div class="rounded-lg bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-900 truncate">
+                          <?= e($ex['namaMapel']) ?>
+                        </div>
+                        <div class="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                          <?= e($ex['kodeJenis']) ?> · <?= e(cbt2FormatDateId($ex['tglMulai'])) ?> s/d <?= e(cbt2FormatDateId($ex['tglSelesai'])) ?>
+                        </div>
+                      </div>
+                      <span class="font-mono text-xs font-bold text-teal-700 tabular-nums shrink-0">
+                        <?= (int)$ex['totalSiswa'] ?> siswa
+                      </span>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
+                      <span><?= (int)$ex['selesai'] ?> selesai · <?= (int)$ex['berjalan'] ?> berjalan · <?= (int)$ex['belum'] ?> belum</span>
+                      <button
+                        type="button"
+                        data-select-jadwal="ALL"
+                        class="text-[11px] font-semibold text-teal-700 hover:underline shrink-0 cursor-pointer"
+                      >
+                        Semua Ujian
+                      </button>
+                    </div>
+                  </div>
+
+                  <?php if (count($ex['classRows']) === 0): ?>
+                    <div class="py-5 px-3 text-center text-xs text-slate-500 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                      Belum ada kelas yang dialokasikan pada ujian ini.
+                    </div>
+                  <?php else: ?>
+                    <?php foreach ($ex['classRows'] as $cIdx => $cr):
+                      $widthPct = $cr['jumlahSiswa'] > 0 ? max(8, (int)round(($cr['jumlahSiswa'] / $maxClassInExam) * 100)) : 0;
+                      $grad = $barColors[$cIdx % count($barColors)];
+                      $belumCls = max(0, $cr['jumlahSiswa'] - $cr['selesai'] - $cr['berjalan']);
+                    ?>
+                      <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                          <span class="font-semibold text-slate-800 truncate"><?= e($cr['namaKelas']) ?></span>
+                          <span class="font-mono font-bold text-slate-700 tabular-nums shrink-0">
+                            <?= (int)$cr['jumlahSiswa'] ?> siswa
+                          </span>
+                        </div>
+                        <div class="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                          <?php if ($widthPct > 0): ?>
+                            <div class="h-full rounded-full bg-gradient-to-r <?= e($grad) ?> cbt2-bar-grow" style="width: <?= $widthPct ?>%"></div>
+                          <?php endif; ?>
+                        </div>
+                        <div class="text-[11px] text-slate-500 tabular-nums">
+                          <?= (int)$cr['selesai'] ?> selesai · <?= (int)$cr['berjalan'] ?> berjalan · <?= $belumCls ?> belum
+                        </div>
+                      </div>
+                    <?php endforeach; ?>
+                  <?php endif; ?>
+                </div>
+              <?php endforeach; ?>
+            <?php endif; ?>
           </div>
         </div>
       </section>
@@ -869,5 +1159,47 @@ $dashProfileById = cbt2IndexBy($cbt2Db['users_profile'] ?? [], 'id_user');
     }
     updateCbt2Clock();
     setInterval(updateCbt2Clock, 1000);
+
+    var sebaranSelect = document.getElementById('cbt2-sebaran-select');
+    var viewAllEl = document.getElementById('cbt2-sebaran-view-all');
+    var subtitleEl = document.getElementById('cbt2-sebaran-subtitle');
+    var detailEls = document.querySelectorAll('[data-sebaran-detail]');
+
+    function applySebaranFilter(val) {
+      var nextVal = String(val || 'ALL');
+      if (sebaranSelect && sebaranSelect.value !== nextVal) {
+        sebaranSelect.value = nextVal;
+      }
+      if (viewAllEl) {
+        viewAllEl.classList.toggle('hidden', nextVal !== 'ALL');
+      }
+      for (var i = 0; i < detailEls.length; i++) {
+        var el = detailEls[i];
+        var match = el.getAttribute('data-sebaran-detail') === nextVal;
+        el.classList.toggle('hidden', !match);
+      }
+      if (subtitleEl) {
+        if (nextVal === 'ALL') {
+          subtitleEl.textContent = subtitleEl.getAttribute('data-default-subtitle') || '';
+        } else if (sebaranSelect && sebaranSelect.selectedIndex >= 0) {
+          var opt = sebaranSelect.options[sebaranSelect.selectedIndex];
+          var sub = opt ? opt.getAttribute('data-subtitle') : '';
+          if (sub) subtitleEl.textContent = sub;
+        }
+      }
+    }
+
+    if (sebaranSelect) {
+      sebaranSelect.addEventListener('change', function () {
+        applySebaranFilter(sebaranSelect.value);
+      });
+    }
+
+    var jumpBtns = document.querySelectorAll('[data-select-jadwal]');
+    for (var j = 0; j < jumpBtns.length; j++) {
+      jumpBtns[j].addEventListener('click', function () {
+        applySebaranFilter(this.getAttribute('data-select-jadwal') || 'ALL');
+      });
+    }
   })();
 </script>

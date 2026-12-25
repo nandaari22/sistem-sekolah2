@@ -790,6 +790,14 @@ if (!function_exists('cbt2StorePath')) {
         $mainGuruUsers = array_values(array_filter($mainUsers, static fn($u): bool => ($u['role'] ?? '') === 'guru'));
         $matchedMainGuruUserIds = [];
 
+        $classByHomeroomName = [];
+        foreach ($mainClasses as $mc) {
+            $htName = strtolower(trim((string)($mc['homeroomTeacher'] ?? '')));
+            if ($htName !== '' && !isset($classByHomeroomName[$htName])) {
+                $classByHomeroomName[$htName] = (string)($mc['id'] ?? '');
+            }
+        }
+
         $registerGuru = static function (
             string $name,
             string $nip = '',
@@ -797,7 +805,8 @@ if (!function_exists('cbt2StorePath')) {
             string $phone = '',
             string $specialty = '',
             string $classId = '',
-            ?array $mainUser = null
+            ?array $mainUser = null,
+            bool $fromHomeroomMenu = false
         ) use (
             &$maxGuruId,
             &$usedGuruIds,
@@ -809,6 +818,7 @@ if (!function_exists('cbt2StorePath')) {
             $existingGuruByName,
             $existingGuruByUname,
             $classIdMap,
+            $classByHomeroomName,
             $mapelByName,
             $nextMapel,
             $nextMasterKelas,
@@ -839,9 +849,15 @@ if (!function_exists('cbt2StorePath')) {
             $uname = isset($usedGuruUsernames[$desired]) ? $fallbackUname : $desired;
             $usedGuruUsernames[$uname] = true;
 
-            $mappedKelasId = $classId !== '' ? (int)($classIdMap[$classId] ?? 0) : 0;
-            $isWali = $mappedKelasId > 0;
+            $resolvedMainClassId = $classId !== '' ? $classId : (string)($classByHomeroomName[$nameKey] ?? '');
+            $mappedKelasId = $resolvedMainClassId !== '' ? (int)($classIdMap[$resolvedMainClassId] ?? 0) : 0;
+            $isWali = $fromHomeroomMenu || $mappedKelasId > 0;
             $acct = $upsertUser($uname, $name, 'guru', $email, $phone, $isWali ? 'Wali Kelas' : 'Guru Mata Pelajaran');
+
+            $prevTugas = trim((string)($existing['tgs_tambahan'] ?? ''));
+            $nextTugas = $isWali
+                ? 'Wali Kelas'
+                : (strtolower($prevTugas) === 'wali kelas' ? '' : $prevTugas);
 
             $rec = array_merge($existing ?? [], [
                 'id_guru' => $numId,
@@ -853,7 +869,7 @@ if (!function_exists('cbt2StorePath')) {
                 'username' => (string)$acct['username'],
                 'password' => '',
                 'no_hp' => $phone !== '' ? $phone : (string)($existing['no_hp'] ?? ''),
-                'tgs_tambahan' => $isWali ? 'Wali Kelas' : (string)($existing['tgs_tambahan'] ?? ''),
+                'tgs_tambahan' => $nextTugas,
                 'status_aktif' => 'Aktif',
                 'foto' => (string)($existing['foto'] ?? '/cbt2/img/guru.png'),
             ]);
@@ -862,14 +878,14 @@ if (!function_exists('cbt2StorePath')) {
 
             $specKey = strtolower(trim($specialty));
             $matchedMapel = ($specKey !== '' && isset($mapelByName[$specKey])) ? $mapelByName[$specKey] : ($nextMapel[0] ?? null);
-            $kelasList = $isWali
+            $kelasList = $mappedKelasId > 0
                 ? [$mappedKelasId]
                 : array_values(array_map(static fn($k): int => (int)($k['id_kelas'] ?? 0), $nextMasterKelas));
             $nextJabatanActive[] = [
                 'id_jabatan_guru' => $numId . '-' . $activeTp . '-' . $activeSmt,
                 'id_guru' => $numId,
                 'id_jabatan' => $isWali ? 4 : 5,
-                'id_kelas' => $isWali ? $mappedKelasId : 0,
+                'id_kelas' => $mappedKelasId,
                 'mapel_kelas' => $matchedMapel !== null
                     ? [['id_mapel' => (int)$matchedMapel['id_mapel'], 'nama_mapel' => (string)$matchedMapel['nama_mapel'], 'kelas_id' => $kelasList]]
                     : [],
@@ -903,7 +919,8 @@ if (!function_exists('cbt2StorePath')) {
                 trim((string)($t['phone'] ?? '')),
                 trim((string)($t['subjectSpecialty'] ?? '')),
                 trim((string)($t['classId'] ?? '')),
-                $matchedU
+                $matchedU,
+                true
             );
         }
         foreach ($mainGuruUsers as $gu) {
@@ -913,7 +930,7 @@ if (!function_exists('cbt2StorePath')) {
             }
             $gName = trim((string)($gu['name'] ?? ''));
             if ($gName !== '') {
-                $registerGuru($gName, '', '', '', '', '', $gu);
+                $registerGuru($gName, '', '', '', '', '', $gu, false);
             }
         }
 

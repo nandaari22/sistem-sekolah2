@@ -491,6 +491,14 @@ function syncFromSchoolMaster(
     );
   };
 
+  const classByHomeroomName = new Map<string, string>();
+  for (const mc of mainClasses) {
+    const htName = String(mc.homeroomTeacher || '').trim().toLowerCase();
+    if (htName && !classByHomeroomName.has(htName)) {
+      classByHomeroomName.set(htName, mc.id);
+    }
+  }
+
   const registerGuruRecord = (opts: {
     name: string;
     nip?: string;
@@ -498,6 +506,7 @@ function syncFromSchoolMaster(
     phone?: string;
     subjectSpecialty?: string;
     classId?: string;
+    fromHomeroomMenu?: boolean;
     mainUser?: MainUserAccount;
   }) => {
     const nipKey = String(opts.nip || '').trim().toLowerCase();
@@ -524,8 +533,9 @@ function syncFromSchoolMaster(
     const username = usedGuruUsernames.has(desiredUname) ? fallbackUname : desiredUname;
     usedGuruUsernames.add(username);
 
-    const mappedKelasId = opts.classId ? classIdMap.get(opts.classId) ?? 0 : 0;
-    const isWali = mappedKelasId > 0;
+    const resolvedMainClassId = opts.classId || classByHomeroomName.get(nameKey) || '';
+    const mappedKelasId = resolvedMainClassId ? classIdMap.get(resolvedMainClassId) ?? 0 : 0;
+    const isWali = Boolean(opts.fromHomeroomMenu) || mappedKelasId > 0;
     const userAcct = upsertSyncedUser({
       username,
       fullName: opts.name,
@@ -535,6 +545,13 @@ function syncFromSchoolMaster(
       jabatanLabel: isWali ? 'Wali Kelas' : 'Guru Mata Pelajaran',
       rawPassword: opts.mainUser?.password,
     });
+
+    const prevTugas = String(existing?.tgs_tambahan || '').trim();
+    const nextTugas = isWali
+      ? 'Wali Kelas'
+      : prevTugas.toLowerCase() === 'wali kelas'
+        ? ''
+        : prevTugas;
 
     const guruRec: MasterGuru = {
       id_guru: numericId,
@@ -562,7 +579,7 @@ function syncFromSchoolMaster(
       kewarganegaraan: existing?.kewarganegaraan || 'WNI',
       nuptk: existing?.nuptk || '',
       jenis_ptk: existing?.jenis_ptk || 'Guru Mapel',
-      tgs_tambahan: isWali ? 'Wali Kelas' : existing?.tgs_tambahan || '',
+      tgs_tambahan: nextTugas,
       status_pegawai: existing?.status_pegawai || 'GTY',
       status_aktif: 'Aktif',
       status_nikah: existing?.status_nikah || '',
@@ -579,14 +596,15 @@ function syncFromSchoolMaster(
     const matchedMapel =
       (specKey && mapelByName.get(specKey)) ||
       nextMasterMapel.find((m) => m.status === 1);
-    const kelasList = isWali
-      ? [mappedKelasId]
-      : nextMasterKelas.map((k) => k.id_kelas);
+    const kelasList =
+      mappedKelasId > 0
+        ? [mappedKelasId]
+        : nextMasterKelas.map((k) => k.id_kelas);
     nextJabatanActiveTp.push({
       id_jabatan_guru: `${numericId}-${activeTp}-${activeSmt}`,
       id_guru: numericId,
       id_jabatan: isWali ? 4 : 5,
-      id_kelas: isWali ? mappedKelasId : 0,
+      id_kelas: mappedKelasId,
       mapel_kelas: matchedMapel
         ? [{ id_mapel: matchedMapel.id_mapel, nama_mapel: matchedMapel.nama_mapel, kelas_id: kelasList }]
         : [],
@@ -607,6 +625,7 @@ function syncFromSchoolMaster(
       phone: t.phone,
       subjectSpecialty: t.subjectSpecialty,
       classId: t.classId,
+      fromHomeroomMenu: true,
       mainUser: matchedUser,
     });
   }
@@ -1386,10 +1405,61 @@ export function registerCbt2Routes(
         saveDb();
       }
     }
+    // Build authoritative Wali Kelas list directly from main app's Data Wali Kelas menu
+    const master = masterProvider ? masterProvider() : undefined;
+    let homeroomTeachersList:
+      | Array<{
+          id: string;
+          id_guru: number;
+          nip: string;
+          name: string;
+          subjectSpecialty: string;
+          classId: string;
+          kelasName: string;
+          status: string;
+        }>
+      | undefined;
+
+    if (master && Array.isArray(master.homeroomTeachers)) {
+      const mainClasses = Array.isArray(master.classes) ? master.classes : [];
+      homeroomTeachersList = master.homeroomTeachers
+        .filter((ht) => !ht.status || ht.status === 'Aktif')
+        .map((ht) => {
+          const htName = String(ht.name || '').trim();
+          const htNip = String(ht.nip || '').trim();
+          const matchedGuru =
+            (htNip && htNip !== '-'
+              ? db.master_guru.find(
+                  (g) => String(g.nip || '').trim().toLowerCase() === htNip.toLowerCase()
+                )
+              : undefined) ||
+            db.master_guru.find(
+              (g) => String(g.nama_guru || '').trim().toLowerCase() === htName.toLowerCase()
+            );
+          const matchedClass =
+            (ht.classId ? mainClasses.find((c) => c.id === ht.classId) : undefined) ||
+            mainClasses.find(
+              (c) => String(c.homeroomTeacher || '').trim().toLowerCase() === htName.toLowerCase()
+            );
+          return {
+            id: ht.id,
+            id_guru: matchedGuru?.id_guru ?? 0,
+            nip: htNip,
+            name: htName,
+            subjectSpecialty: String(ht.subjectSpecialty || ''),
+            classId: String(ht.classId || matchedClass?.id || ''),
+            kelasName: String(matchedClass?.name || ''),
+            status: String(ht.status || 'Aktif'),
+          };
+        })
+        .filter((item) => item.name !== '' && item.id_guru > 0);
+    }
+
     // Strip password hashes before sending to client
     const safeUsers = db.users.map(({ password_hash: _p, ...u }) => u);
     return res.json({
       ...db,
+      ...(homeroomTeachersList !== undefined ? { homeroom_teachers: homeroomTeachersList } : {}),
       users: safeUsers,
     });
   });
@@ -2250,6 +2320,82 @@ export function registerCbt2Routes(
     }
     saveDb();
     res.json(db.log_materi);
+  });
+
+  app.post('/api/cbt2/kelas/log-materi/reset', (req, res) => {
+    const meta = getClientSession(req);
+    if (!meta || meta.role === 'siswa') return res.status(403).json({ error: 'Forbidden' });
+    const db = getDb();
+    const b = (req.body || {}) as { id_mapel?: number; id_kelas?: number | null; scope?: 'kelas' | 'all' };
+
+    const reqMapelId = Number(b.id_mapel || 0);
+    const matematikaMapels = db.master_mapel.filter(
+      (m) =>
+        /matematika/i.test(String(m.nama_mapel || '')) ||
+        /^(mat|mtk)\b/i.test(String(m.kode || ''))
+    );
+
+    const targetMapelIds = new Set<number>();
+    if (reqMapelId > 0) {
+      targetMapelIds.add(reqMapelId);
+    } else if (matematikaMapels.length > 0) {
+      for (const m of matematikaMapels) targetMapelIds.add(Number(m.id_mapel));
+    } else {
+      targetMapelIds.add(8);
+    }
+
+    const reqKelasId = Number(b.id_kelas || 0);
+    const scopeMode = b.scope === 'kelas' && reqKelasId > 0 ? 'kelas' : 'all';
+    const studentIdSet = new Set<number>();
+    let kelasLabel = '';
+
+    if (scopeMode === 'kelas') {
+      const activeTp = db.master_tp.find((t) => t.active === 1)?.id_tp ?? 3;
+      const kelasObj = db.master_kelas.find((k) => Number(k.id_kelas) === reqKelasId);
+      kelasLabel = kelasObj?.nama_kelas ? ` (${kelasObj.nama_kelas})` : ` (Kelas #${reqKelasId})`;
+      const tpRows = db.kelas_siswa.filter((ks) => Number(ks.id_kelas) === reqKelasId && Number(ks.id_tp) === activeTp);
+      const sourceRows = tpRows.length > 0 ? tpRows : db.kelas_siswa.filter((ks) => Number(ks.id_kelas) === reqKelasId);
+      for (const ks of sourceRows) {
+        if (Number(ks.id_siswa) > 0) studentIdSet.add(Number(ks.id_siswa));
+      }
+      if (kelasObj && Array.isArray(kelasObj.jumlah_siswa)) {
+        for (const sid of kelasObj.jumlah_siswa) {
+          if (Number(sid) > 0) studentIdSet.add(Number(sid));
+        }
+      }
+    }
+
+    const removedLogs = db.log_materi.filter((l) => {
+      if (!targetMapelIds.has(Number(l.id_mapel || 0))) return false;
+      if (scopeMode === 'kelas') return studentIdSet.has(Number(l.id_siswa || 0));
+      return true;
+    });
+
+    if (removedLogs.length > 0) {
+      const mapelObj = db.master_mapel.find((m) => targetMapelIds.has(Number(m.id_mapel)));
+      const mapelName = mapelObj?.nama_mapel || 'Matematika';
+      if (archiveCallback) {
+        archiveCallback({
+          entityType: 'cbt2_archive',
+          categoryLabel: 'CBT 2 - Reset Nilai Harian',
+          title: `Nilai Harian ${mapelName}${scopeMode === 'kelas' ? kelasLabel : ' (Semua Kelas)'}`,
+          detail: `${removedLogs.length} data nilai harian direset`,
+          itemCount: removedLogs.length,
+          deletedBy: meta.role,
+          payload: { tables: { log_materi: removedLogs } },
+        });
+      }
+      const removedIds = new Set(removedLogs.map((l) => String(l.id_log)));
+      db.log_materi = db.log_materi.filter((l) => !removedIds.has(String(l.id_log)));
+      saveDb();
+    }
+
+    res.json({
+      ok: true,
+      resetCount: removedLogs.length,
+      scope: scopeMode,
+      log_materi: db.log_materi,
+    });
   });
 
   app.post('/api/cbt2/kelas/catatan', (req, res) => {

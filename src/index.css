@@ -81,9 +81,14 @@
 }
 
 @media print {
+  .no-print {
+    display: none !important;
+  }
   body {
     background: #ffffff !important;
     background-image: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
 

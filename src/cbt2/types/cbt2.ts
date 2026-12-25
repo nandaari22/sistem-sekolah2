@@ -968,6 +968,17 @@ export interface SystemLog {
   device: string;
 }
 
+export interface HomeroomTeacherSummary {
+  id: string;
+  id_guru: number;
+  nip: string;
+  name: string;
+  subjectSpecialty: string;
+  classId: string;
+  kelasName: string;
+  status: string;
+}
+
 export interface Cbt2Database {
   setting: SchoolSetting;
   api_setting: ApiSetting;
@@ -987,6 +998,7 @@ export interface Cbt2Database {
   master_mapel: MasterMapel[];
   master_ekstra: MasterEkstra[];
   master_guru: MasterGuru[];
+  homeroom_teachers?: HomeroomTeacherSummary[];
   jabatan_guru: JabatanGuru[];
   master_kelas: MasterKelas[];
   master_siswa: MasterSiswa[];

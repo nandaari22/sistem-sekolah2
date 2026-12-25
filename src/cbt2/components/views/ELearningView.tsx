@@ -6,12 +6,14 @@ import {
   Download,
   Layers,
   MessageSquare,
+  RotateCcw,
   Send,
   Trash2,
   Trophy,
   User,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
 import type { AuthSession, Cbt2Database } from '../../types/cbt2';
 import { apiFetch, exportRowsToExcel } from '../../lib/api';
@@ -34,16 +36,32 @@ const ROW_TOP_BARS = [
   'from-violet-500 to-purple-500',
 ];
 
+const parseKelasTingkat = (raw: string | number | undefined): string => {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (!s) return '';
+  if (/^(XII|12)\b/.test(s) || /\b12\b/.test(s)) return '12';
+  if (/^(XI|11)\b/.test(s) || /\b11\b/.test(s)) return '11';
+  if (/^(X|10)\b/.test(s) || /\b10\b/.test(s)) return '10';
+  if (/^(IX|9)\b/.test(s) || /\b9\b/.test(s)) return '9';
+  if (/^(VIII|8)\b/.test(s) || /\b8\b/.test(s)) return '8';
+  if (/^(VII|7)\b/.test(s) || /\b7\b/.test(s)) return '7';
+  return s.replace(/^TINGKAT\s*/i, '').trim();
+};
+
 export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db, onRefresh }) => {
   const activeTp = db.master_tp.find((t) => t.active === 1)?.id_tp ?? 3;
   const activeSmt = db.master_smt.find((s) => s.active === 1)?.id_smt ?? 1;
 
+  const [selectedTingkat, setSelectedTingkat] = useState<string>('');
   const [selectedKelas, setSelectedKelas] = useState<number>(
     session.siswa?.id_kelas || session.guru?.jabatan?.id_kelas || db.master_kelas[0]?.id_kelas || 1
   );
   const [selectedMapel, setSelectedMapel] = useState<number>(
     db.master_mapel.find((m) => m.status === 1)?.id_mapel || 8
   );
+  const [resetConfirmOpen, setResetConfirmOpen] = useState<boolean>(false);
+  const [isResettingNilai, setIsResettingNilai] = useState<boolean>(false);
+  const [nilaiVersion, setNilaiVersion] = useState<number>(0);
   const [msg, setMsg] = useState('');
   const [catatanTingkat, setCatatanTingkat] = useState<string>('');
   const [catatanKelasId, setCatatanKelasId] = useState<string>('');
@@ -322,15 +340,75 @@ export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db
     route === 'kelasnilai' ||
     route === 'siswa/absensi'
   ) {
-    const siswaInKelas = db.kelas_siswa
-      .filter((ks) => ks.id_kelas === selectedKelas && ks.id_tp === activeTp)
-      .map((ks) => db.master_siswa.find((s) => s.id_siswa === ks.id_siswa))
-      .filter(Boolean);
+    // Pilihan Tingkat (tanpa "Semua Tingkat") -> Pilih Kelas terfilter
+    const statusTingkatOptions = Array.from(
+      new Set(
+        (db.master_kelas.length > 0
+          ? db.master_kelas.map((k) => parseKelasTingkat(k.level_id || k.nama_kelas))
+          : (db.level_kelas || []).map((l) => parseKelasTingkat(l.level))
+        ).filter((lvl) => lvl !== '')
+      )
+    ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
+    const currentKelasObj = db.master_kelas.find((k) => k.id_kelas === selectedKelas);
+    const currentKelasTingkat = currentKelasObj
+      ? parseKelasTingkat(currentKelasObj.level_id || currentKelasObj.nama_kelas)
+      : '';
+
+    const effectiveStatusTingkat =
+      selectedTingkat && statusTingkatOptions.includes(selectedTingkat)
+        ? selectedTingkat
+        : currentKelasTingkat && statusTingkatOptions.includes(currentKelasTingkat)
+        ? currentKelasTingkat
+        : (statusTingkatOptions[0] ?? '');
+
+    const kelasInStatusTingkat = db.master_kelas
+      .filter((k) => !effectiveStatusTingkat || parseKelasTingkat(k.level_id || k.nama_kelas) === effectiveStatusTingkat)
+      .sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas, 'id', { numeric: true }));
+
+    const effectiveStatusKelasId =
+      kelasInStatusTingkat.some((k) => k.id_kelas === selectedKelas)
+        ? selectedKelas
+        : (kelasInStatusTingkat[0]?.id_kelas ?? selectedKelas);
+
+    const effectiveStatusKelasObj = db.master_kelas.find((k) => k.id_kelas === effectiveStatusKelasId);
+
+    const activeMapelList = db.master_mapel.filter((m) => m.status === 1);
+    const effectiveStatusMapelId = activeMapelList.some((m) => m.id_mapel === selectedMapel)
+      ? selectedMapel
+      : (activeMapelList[0]?.id_mapel ?? selectedMapel);
+
+    const selectedMapelObj =
+      activeMapelList.find((m) => m.id_mapel === effectiveStatusMapelId) ||
+      db.master_mapel.find((m) => m.id_mapel === effectiveStatusMapelId);
+    const selectedMapelName = selectedMapelObj?.nama_mapel || 'Mapel Terpilih';
+
+    const statusStudentIdSet = new Set<number>();
+    const tpMatches = db.kelas_siswa.filter(
+      (ks) => ks.id_kelas === effectiveStatusKelasId && ks.id_tp === activeTp
+    );
+    const ksSource =
+      tpMatches.length > 0
+        ? tpMatches
+        : db.kelas_siswa.filter((ks) => ks.id_kelas === effectiveStatusKelasId);
+    for (const ks of ksSource) {
+      if (Number(ks.id_siswa) > 0) statusStudentIdSet.add(Number(ks.id_siswa));
+    }
+    if (statusStudentIdSet.size === 0 && Array.isArray(effectiveStatusKelasObj?.jumlah_siswa)) {
+      for (const sid of effectiveStatusKelasObj.jumlah_siswa) {
+        if (Number(sid) > 0) statusStudentIdSet.add(Number(sid));
+      }
+    }
+
+    const siswaInKelas = db.master_siswa
+      .filter((s) => statusStudentIdSet.has(s.id_siswa))
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
 
     const rows = session.role === 'siswa' && session.siswa ? [session.siswa] : siswaInKelas;
     const isAbsensi =
       route === 'kelasabsensiharian' || route === 'kelasabsensibulanan' || route === 'siswa/absensi';
     const isRekap = route === 'kelasnilai';
+    const isNilaiHarian = route === 'kelasstatus';
 
     const heroTheme = isAbsensi
       ? 'from-teal-600 via-cyan-600 to-sky-600'
@@ -343,20 +421,49 @@ export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db
       return (
         acc +
         db.log_materi.filter(
-          (l) => l.id_siswa === s.id_siswa && (session.role === 'siswa' ? true : l.id_mapel === selectedMapel)
+          (l) => l.id_siswa === s.id_siswa && (session.role === 'siswa' ? true : l.id_mapel === effectiveStatusMapelId)
         ).length
       );
     }, 0);
 
+    const rowStudentIds = new Set(rows.map((r) => r?.id_siswa).filter(Boolean));
     const avgAll = (() => {
       const scored = db.log_materi.filter(
         (l) =>
-          (session.role === 'siswa' ? l.id_siswa === session.siswa?.id_siswa : l.id_mapel === selectedMapel) &&
+          (session.role === 'siswa'
+            ? l.id_siswa === session.siswa?.id_siswa
+            : rowStudentIds.has(l.id_siswa) && l.id_mapel === effectiveStatusMapelId) &&
           Number(l.nilai || 0) > 0
       );
       if (!scored.length) return '-';
       return (scored.reduce((a, b) => a + Number(b.nilai || 0), 0) / scored.length).toFixed(1);
     })();
+
+    const handleResetNilaiMapel = async (scope: 'kelas' | 'all') => {
+      if (isResettingNilai) return;
+      setIsResettingNilai(true);
+      try {
+        const res = await apiFetch<{ resetCount?: number }>('/api/kelas/log-materi/reset', {
+          method: 'POST',
+          body: JSON.stringify({
+            id_mapel: effectiveStatusMapelId,
+            id_kelas: effectiveStatusKelasId,
+            scope,
+          }),
+        });
+        setResetConfirmOpen(false);
+        setNilaiVersion((v) => v + 1);
+        await onRefresh();
+        const cnt = Number(res?.resetCount || 0);
+        notify(
+          cnt > 0
+            ? `Nilai harian ${selectedMapelName} (${cnt} data) berhasil direset & disimpan ke Arsip Data Terhapus.`
+            : `Nilai harian ${selectedMapelName} sudah kosong.`
+        );
+      } finally {
+        setIsResettingNilai(false);
+      }
+    };
 
     return (
       <div className="space-y-3">
@@ -424,54 +531,150 @@ export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db
           <div className="h-1 w-full bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500" />
           <div className="p-3 sm:p-3.5 space-y-3">
             {session.role !== 'siswa' && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={selectedKelas}
-                    onChange={(e) => setSelectedKelas(Number(e.target.value))}
-                    className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg"
-                  >
-                    {db.master_kelas.map((k) => (
-                      <option key={k.id_kelas} value={k.id_kelas}>
-                        Kelas {k.nama_kelas}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={selectedMapel}
-                    onChange={(e) => setSelectedMapel(Number(e.target.value))}
-                    className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg"
-                  >
-                    {db.master_mapel
-                      .filter((m) => m.status === 1)
-                      .map((m) => (
-                        <option key={m.id_mapel} value={m.id_mapel}>
-                          {m.nama_mapel}
-                        </option>
-                      ))}
-                  </select>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        Tingkat
+                      </label>
+                      <select
+                        value={effectiveStatusTingkat}
+                        onChange={(e) => {
+                          const nextTingkat = e.target.value;
+                          setSelectedTingkat(nextTingkat);
+                          setResetConfirmOpen(false);
+                          const firstKelas = db.master_kelas
+                            .filter((k) => parseKelasTingkat(k.level_id || k.nama_kelas) === nextTingkat)
+                            .sort((a, b) => a.nama_kelas.localeCompare(b.nama_kelas, 'id', { numeric: true }))[0];
+                          if (firstKelas) {
+                            setSelectedKelas(firstKelas.id_kelas);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                      >
+                        {statusTingkatOptions.length === 0 ? (
+                          <option value="">Belum ada tingkat</option>
+                        ) : (
+                          statusTingkatOptions.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              Tingkat {lvl}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        Kelas
+                      </label>
+                      <select
+                        value={effectiveStatusKelasId}
+                        onChange={(e) => {
+                          setSelectedKelas(Number(e.target.value));
+                          setResetConfirmOpen(false);
+                        }}
+                        className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                      >
+                        {kelasInStatusTingkat.length === 0 ? (
+                          <option value="">Belum ada kelas</option>
+                        ) : (
+                          kelasInStatusTingkat.map((k) => (
+                            <option key={k.id_kelas} value={k.id_kelas}>
+                              Kelas {k.nama_kelas}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        Mapel
+                      </label>
+                      <select
+                        value={effectiveStatusMapelId}
+                        onChange={(e) => {
+                          setSelectedMapel(Number(e.target.value));
+                          setResetConfirmOpen(false);
+                        }}
+                        className="px-3 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-300 rounded-lg text-slate-800"
+                      >
+                        {activeMapelList.map((m) => (
+                          <option key={m.id_mapel} value={m.id_mapel}>
+                            {m.nama_mapel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isNilaiHarian && (
+                      <button
+                        type="button"
+                        onClick={() => setResetConfirmOpen((prev) => !prev)}
+                        className="px-3 py-1.5 text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> Reset Nilai {selectedMapelName}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportRowsToExcel(
+                          'rekap_elearning.xlsx',
+                          'E-Learning',
+                          rows.map((s) => {
+                            const logs = db.log_materi.filter(
+                              (l) => l.id_siswa === s!.id_siswa && l.id_mapel === effectiveStatusMapelId
+                            );
+                            const avg = logs.length
+                              ? (logs.reduce((a, b) => a + Number(b.nilai || 0), 0) / logs.length).toFixed(1)
+                              : '0';
+                            return { NIS: s!.nis, Nama: s!.nama, Aktivitas: logs.length, RataNilai: avg };
+                          })
+                        )
+                      }
+                      className="px-3 py-1.5 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export Excel
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportRowsToExcel(
-                      'rekap_elearning.xlsx',
-                      'E-Learning',
-                      rows.map((s) => {
-                        const logs = db.log_materi.filter(
-                          (l) => l.id_siswa === s!.id_siswa && l.id_mapel === selectedMapel
-                        );
-                        const avg = logs.length
-                          ? (logs.reduce((a, b) => a + Number(b.nilai || 0), 0) / logs.length).toFixed(1)
-                          : '0';
-                        return { NIS: s!.nis, Nama: s!.nama, Aktivitas: logs.length, RataNilai: avg };
-                      })
-                    )
-                  }
-                  className="px-3 py-1.5 text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" /> Export Excel
-                </button>
+
+                {isNilaiHarian && resetConfirmOpen && (
+                  <div className="px-3 py-2.5 bg-rose-50/90 border border-rose-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs text-rose-900 font-medium">
+                      Reset ulang nilai harian mapel{' '}
+                      <span className="font-bold">{selectedMapelName}</span>? Data lama tetap diamankan di Arsip Data Terhapus.
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isResettingNilai}
+                        onClick={() => void handleResetNilaiMapel('kelas')}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-md cursor-pointer"
+                      >
+                        Reset Kelas {effectiveStatusKelasObj?.nama_kelas || 'Ini'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isResettingNilai}
+                        onClick={() => void handleResetNilaiMapel('all')}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-md cursor-pointer"
+                      >
+                        Reset Semua Kelas
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isResettingNilai}
+                        onClick={() => setResetConfirmOpen(false)}
+                        className="px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" /> Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -487,55 +690,64 @@ export const ELearningView: React.FC<ELearningViewProps> = ({ route, session, db
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {rows.map((s) => {
-                    if (!s) return null;
-                    const logs = db.log_materi.filter(
-                      (l) =>
-                        l.id_siswa === s.id_siswa && (session.role === 'siswa' ? true : l.id_mapel === selectedMapel)
-                    );
-                    const latest = logs[logs.length - 1];
-                    return (
-                      <tr key={s.id_siswa} className="hover:bg-emerald-50/30 transition-colors">
-                        <td className="py-2 pr-3 font-mono tabular-nums text-slate-600">{s.nis}</td>
-                        <td className="py-2 pr-3 font-semibold text-slate-900">{s.nama}</td>
-                        <td className="py-2 pr-3 text-slate-600 tabular-nums">
-                          {logs.length} aktivitas {latest ? `· ${latest.log_desc}` : ''}
-                        </td>
-                        <td className="py-2 pr-3 font-mono font-bold text-emerald-700 tabular-nums">
-                          {latest?.nilai || '-'}
-                        </td>
-                        <td className="py-1.5">
-                          {session.role === 'siswa' ? (
-                            <span className="font-medium text-teal-700">{latest?.catatan || 'Hadir / Aktif'}</span>
-                          ) : (
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              defaultValue={latest?.nilai || ''}
-                              placeholder="Nilai"
-                              className="w-20 px-2 py-1 text-xs bg-white border border-slate-300 rounded-md font-mono tabular-nums"
-                              onBlur={async (e) => {
-                                if (!e.target.value) return;
-                                await apiFetch('/api/kelas/log-materi', {
-                                  method: 'POST',
-                                  body: JSON.stringify({
-                                    id_siswa: s.id_siswa,
-                                    id_materi: latest?.id_materi || `kjm-1-${selectedKelas}`,
-                                    id_mapel: selectedMapel,
-                                    nilai: e.target.value,
-                                    log_desc: latest?.log_desc || 'Penilaian Harian',
-                                  }),
-                                });
-                                await onRefresh();
-                                notify(`Nilai ${s.nama} tersimpan.`);
-                              }}
-                            />
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {rows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-xs text-slate-500">
+                        Belum ada peserta didik di kelas ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    rows.map((s) => {
+                      if (!s) return null;
+                      const logs = db.log_materi.filter(
+                        (l) =>
+                          l.id_siswa === s.id_siswa && (session.role === 'siswa' ? true : l.id_mapel === effectiveStatusMapelId)
+                      );
+                      const latest = logs[logs.length - 1];
+                      return (
+                        <tr key={s.id_siswa} className="hover:bg-emerald-50/30 transition-colors">
+                          <td className="py-2 pr-3 font-mono tabular-nums text-slate-600">{s.nis}</td>
+                          <td className="py-2 pr-3 font-semibold text-slate-900">{s.nama}</td>
+                          <td className="py-2 pr-3 text-slate-600 tabular-nums">
+                            {logs.length} aktivitas {latest ? `· ${latest.log_desc}` : ''}
+                          </td>
+                          <td className="py-2 pr-3 font-mono font-bold text-emerald-700 tabular-nums">
+                            {latest?.nilai || '-'}
+                          </td>
+                          <td className="py-1.5">
+                            {session.role === 'siswa' ? (
+                              <span className="font-medium text-teal-700">{latest?.catatan || 'Hadir / Aktif'}</span>
+                            ) : (
+                              <input
+                                key={`nilai-${s.id_siswa}-${effectiveStatusKelasId}-${effectiveStatusMapelId}-${nilaiVersion}`}
+                                type="number"
+                                min={0}
+                                max={100}
+                                defaultValue={latest?.nilai || ''}
+                                placeholder="Nilai"
+                                className="w-20 px-2 py-1 text-xs bg-white border border-slate-300 rounded-md font-mono tabular-nums"
+                                onBlur={async (e) => {
+                                  if (!e.target.value) return;
+                                  await apiFetch('/api/kelas/log-materi', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                      id_siswa: s.id_siswa,
+                                      id_materi: latest?.id_materi || `kjm-1-${effectiveStatusKelasId}`,
+                                      id_mapel: effectiveStatusMapelId,
+                                      nilai: e.target.value,
+                                      log_desc: latest?.log_desc || 'Penilaian Harian',
+                                    }),
+                                  });
+                                  await onRefresh();
+                                  notify(`Nilai ${s.nama} tersimpan.`);
+                                }}
+                              />
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>

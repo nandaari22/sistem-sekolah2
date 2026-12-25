@@ -122,11 +122,85 @@ export const MathRichContent: React.FC<{
 };
 
 /**
- * Returns only teachers who are designated as Wali Kelas (homeroom teacher),
- * drawn from master_kelas.guru_id, jabatan_guru (id_jabatan === 4),
- * or master_guru.tgs_tambahan mentioning "Wali Kelas".
+ * Returns teachers from the main app's "Data Wali Kelas" menu (db.homeroom_teachers),
+ * falling back to master_kelas / jabatan_guru / tgs_tambahan only if homeroom_teachers
+ * is not present.
  */
 export function getWaliKelasOptions(db: Cbt2Database): WaliKelasOption[] {
+  if (Array.isArray(db.homeroom_teachers)) {
+    const activeEntries = db.homeroom_teachers.filter(
+      (t) => !t.status || String(t.status).trim().toLowerCase() === 'aktif'
+    );
+    const seenGuruIds = new Set<number>();
+    const directOptions: WaliKelasOption[] = [];
+
+    for (const ht of activeEntries) {
+      const htName = String(ht.name || '').trim();
+      const htNip = String(ht.nip || '').trim();
+      if (!htName) continue;
+
+      const matchedGuru =
+        (ht.id_guru ? db.master_guru.find((g) => Number(g.id_guru) === Number(ht.id_guru)) : undefined) ||
+        (htNip && htNip !== '-'
+          ? db.master_guru.find((g) => String(g.nip || '').trim().toLowerCase() === htNip.toLowerCase())
+          : undefined) ||
+        db.master_guru.find((g) => String(g.nama_guru || '').trim().toLowerCase() === htName.toLowerCase());
+
+      const guruObj: MasterGuru = matchedGuru || {
+        id_guru: Number(ht.id_guru || 0),
+        id_user: 0,
+        nip: htNip,
+        nama_guru: htName,
+        email: '',
+        kode_guru: '',
+        username: '',
+        password: '',
+        no_ktp: '',
+        tempat_lahir: '',
+        tgl_lahir: '',
+        jenis_kelamin: 'L',
+        agama: '',
+        no_hp: '',
+        alamat_jalan: '',
+        rt_rw: '',
+        dusun: '',
+        kelurahan: '',
+        kecamatan: '',
+        kabupaten: '',
+        provinsi: '',
+        kode_pos: null,
+        kewarganegaraan: 'WNI',
+        nuptk: '',
+        jenis_ptk: 'Wali Kelas',
+        tgs_tambahan: 'Wali Kelas',
+        status_pegawai: '',
+        status_aktif: 'Aktif',
+        status_nikah: '',
+        tmt: '',
+        keahlian_isyarat: '',
+        npwp: '',
+        foto: '/cbt2/img/guru.png',
+      };
+
+      if (!guruObj.id_guru || seenGuruIds.has(Number(guruObj.id_guru))) continue;
+      seenGuruIds.add(Number(guruObj.id_guru));
+
+      const kelasNames = ht.kelasName ? [ht.kelasName] : [];
+      const extraMeta = ht.kelasName
+        ? `Wali Kelas ${ht.kelasName}`
+        : ht.subjectSpecialty && ht.subjectSpecialty !== '-' && ht.subjectSpecialty !== 'Umum'
+          ? `Wali Kelas · ${ht.subjectSpecialty}`
+          : 'Wali Kelas';
+
+      directOptions.push({
+        guru: guruObj,
+        kelasNames,
+        label: `${htName} (${extraMeta})`,
+      });
+    }
+    return directOptions;
+  }
+
   const activeTpId = db.master_tp.find((t) => t.active === 1)?.id_tp;
   const kelasByGuru = new Map<number, Set<string>>();
   const waliIds = new Set<number>();
@@ -183,7 +257,7 @@ export function getWaliKelasOptions(db: Cbt2Database): WaliKelasOption[] {
     options.push({
       guru: g,
       kelasNames,
-      label: kelasNames.length > 0 ? `${g.nama_guru} (Wali ${kelasNames.join(', ')})` : g.nama_guru,
+      label: kelasNames.length > 0 ? `${g.nama_guru} (Wali Kelas ${kelasNames.join(', ')})` : `${g.nama_guru} (Wali Kelas)`,
     });
   }
   return options;

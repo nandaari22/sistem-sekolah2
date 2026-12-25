@@ -54,6 +54,7 @@ $studentSet = $lkFilter['studentSet'];
 
 $rawTab = (string)($_GET['tab'] ?? 'kartu');
 $activeTab = in_array($rawTab, ['kartu', 'absen', 'berita'], true) ? $rawTab : 'kartu';
+$paperSize = (strtoupper((string)($_GET['paper'] ?? 'A4')) === 'F4') ? 'F4' : 'A4';
 
 $siswaList = array_values(array_filter($cbt2Db['master_siswa'] ?? [], static function (array $s) use ($selectedKelasId, $studentSet): bool {
     if ($selectedKelasId === '') {
@@ -151,42 +152,46 @@ $tabs = [
     'berita' => 'Berita Acara',
 ];
 
-$renderKopLine = static function (array $lineCfg, string $fallbackText = ''): string {
+$renderKopLine = static function (array $lineCfg, string $fallbackText = '', bool $fullDoc = false): string {
     $txt = trim((string)($lineCfg['text'] ?? '')) ?: $fallbackText;
     if ($txt === '') {
         return '';
     }
     $rawSize = (float)($lineCfg['fontSize'] ?? 11);
-    $ptSize = max(7.5, min(round($rawSize * 0.62, 1), 11.5));
     $fw = (($lineCfg['fontWeight'] ?? 'bold') === 'normal') ? 'font-normal' : 'font-bold';
     $fs = (($lineCfg['fontStyle'] ?? 'normal') === 'italic') ? 'italic' : 'not-italic';
+    if ($fullDoc) {
+        $ptSize = max(7.5, round($rawSize * 0.75, 2));
+        $spacingAfter = (float)($lineCfg['spacingAfter'] ?? 0.5);
+        return '<div style="font-size:' . $ptSize . 'pt;margin-bottom:' . $spacingAfter . 'mm;" class="leading-[1.22] ' . $fw . ' ' . $fs . '">' . e($txt) . '</div>';
+    }
+    $ptSize = max(7.5, min(round($rawSize * 0.62, 1), 11.5));
     return '<div style="font-size:' . $ptSize . 'pt;margin-bottom:1px;" class="leading-tight truncate ' . $fw . ' ' . $fs . '">' . e($txt) . '</div>';
 };
 
-$renderStsKop = static function (string $subtitle, bool $compact = false) use (
+$renderStsKop = static function (string $subtitle, bool $compact = false, string $docTitle = '') use (
     $logoLeft,
     $logoRight,
     $kop,
     $schoolName,
     $schoolAddress,
     $schoolCity,
+    $paperSize,
     $renderKopLine
 ): string {
-    $boxCls = $compact ? 'w-11 h-11' : 'w-14 h-14';
-    $imgCls = $compact ? 'max-w-11 max-h-11' : 'max-w-14 max-h-14';
-    $subCls = $compact ? 'text-[10px] mt-1' : 'text-xs mt-2';
     $l4 = is_array($kop['line4'] ?? null) ? $kop['line4'] : [];
     $l4Text = trim((string)($l4['text'] ?? ''));
     $l4Sec = trim((string)($l4['secondaryText'] ?? ''));
     $l4Weight = (($l4['fontWeight'] ?? 'normal') === 'bold') ? 'font-bold' : 'font-normal';
     $l4Style = (($l4['fontStyle'] ?? 'normal') === 'italic') ? 'italic' : 'not-italic';
     ob_start();
+    if ($compact):
     ?>
     <div>
       <div class="flex items-center justify-between gap-2.5">
-        <div class="<?= $boxCls ?> shrink-0 flex items-center justify-center">
+        <div class="w-11 h-11 shrink-0 flex items-center justify-center">
           <?php if ($logoLeft !== ''): ?>
-            <img src="<?= e($logoLeft) ?>" alt="Logo Sekolah" class="<?= $imgCls ?> w-auto h-auto object-contain" referrerpolicy="no-referrer">
+            <img src="<?= e($logoLeft) ?>" alt="Logo Sekolah" class="max-w-11 max-h-11 w-auto h-auto object-contain" referrerpolicy="no-referrer">
           <?php endif; ?>
         </div>
         <div class="flex-1 text-center min-w-0 text-slate-900">
@@ -202,9 +207,9 @@ $renderStsKop = static function (string $subtitle, bool $compact = false) use (
           <?= $renderKopLine(is_array($kop['line5'] ?? null) ? $kop['line5'] : [], $schoolAddress) ?>
           <?= $renderKopLine(is_array($kop['line6'] ?? null) ? $kop['line6'] : [], $schoolCity) ?>
         </div>
-        <div class="<?= $boxCls ?> shrink-0 flex items-center justify-center">
+        <div class="w-11 h-11 shrink-0 flex items-center justify-center">
           <?php if ($logoRight !== ''): ?>
-            <img src="<?= e($logoRight) ?>" alt="Logo Kanan Sekolah" class="<?= $imgCls ?> w-auto h-auto object-contain" referrerpolicy="no-referrer">
+            <img src="<?= e($logoRight) ?>" alt="Logo Kanan Sekolah" class="max-w-11 max-h-11 w-auto h-auto object-contain" referrerpolicy="no-referrer">
           <?php endif; ?>
         </div>
       </div>
@@ -212,28 +217,97 @@ $renderStsKop = static function (string $subtitle, bool $compact = false) use (
         <div class="border-t-2 border-slate-800"></div>
         <div class="mt-[2px] border-t border-slate-600"></div>
       </div>
-      <div class="text-center font-bold text-slate-800 uppercase tracking-wide <?= $subCls ?>">
+      <div class="text-center font-bold text-slate-800 uppercase tracking-wide text-[10px] mt-1">
         <?= e($subtitle) ?>
       </div>
     </div>
     <?php
+    else:
+      $l4Pt = max(7.5, round((float)($l4['fontSize'] ?? 11) * 0.75, 2));
+      $l4Spacing = (float)($l4['spacingAfter'] ?? 0.5);
+    ?>
+    <header style="margin-bottom: <?= $paperSize === 'F4' ? '4.5mm' : '3.5mm' ?>;">
+      <div class="flex items-center justify-between gap-[3.5mm]">
+        <div class="w-[19mm] h-[19mm] shrink-0 flex items-center justify-center">
+          <?php if ($logoLeft !== ''): ?>
+            <img src="<?= e($logoLeft) ?>" alt="Logo Sekolah" class="max-w-[19mm] max-h-[19mm] w-auto h-auto object-contain" referrerpolicy="no-referrer">
+          <?php endif; ?>
+        </div>
+        <div class="flex-1 text-center min-w-0 text-black leading-[1.22]">
+          <?= $renderKopLine(is_array($kop['line1'] ?? null) ? $kop['line1'] : [], '', true) ?>
+          <?= $renderKopLine(is_array($kop['line2'] ?? null) ? $kop['line2'] : [], '', true) ?>
+          <?= $renderKopLine(is_array($kop['line3'] ?? null) ? $kop['line3'] : [], $schoolName, true) ?>
+          <?php if ($l4Text !== '' || $l4Sec !== ''): ?>
+            <div style="font-size:<?= $l4Pt ?>pt;margin-bottom:<?= $l4Spacing ?>mm;" class="flex items-center justify-center gap-3 leading-[1.22] <?= $l4Weight ?> <?= $l4Style ?>">
+              <?php if ($l4Text !== ''): ?><span><?= e($l4Text) ?></span><?php endif; ?>
+              <?php if ($l4Sec !== ''): ?><span><?= e($l4Sec) ?></span><?php endif; ?>
+            </div>
+          <?php endif; ?>
+          <?= $renderKopLine(is_array($kop['line5'] ?? null) ? $kop['line5'] : [], $schoolAddress, true) ?>
+          <?= $renderKopLine(is_array($kop['line6'] ?? null) ? $kop['line6'] : [], $schoolCity, true) ?>
+        </div>
+        <div class="w-[19mm] h-[19mm] shrink-0 flex items-center justify-center">
+          <?php if ($logoRight !== ''): ?>
+            <img src="<?= e($logoRight) ?>" alt="Logo Kanan Sekolah" class="max-w-[19mm] max-h-[19mm] w-auto h-auto object-contain" referrerpolicy="no-referrer">
+          <?php endif; ?>
+        </div>
+      </div>
+      <div class="mt-[2.2mm]">
+        <div class="border-t-[2.2px] border-black"></div>
+        <div class="mt-[1.8px] border-t border-black"></div>
+      </div>
+      <div class="text-center text-black mt-[3mm]">
+        <?php if ($docTitle !== ''): ?>
+          <div class="font-bold uppercase tracking-wide text-[11.5pt] leading-snug"><?= e($docTitle) ?></div>
+        <?php endif; ?>
+        <div class="font-semibold uppercase tracking-wide text-[9.5pt] text-slate-800 mt-[0.6mm]">
+          <?= e($subtitle) ?>
+        </div>
+      </div>
+    </header>
+    <?php
+    endif;
     return (string)ob_get_clean();
 };
 
+$pageDims = $paperSize === 'F4' ? '215mm 330mm' : '210mm 297mm';
+$pageMargin = $activeTab === 'kartu' ? '10mm 10mm' : '12mm 14mm';
+$sheetSizeClass = $paperSize === 'F4'
+    ? 'w-[215mm] min-w-[215mm] max-w-[215mm] min-h-[330mm]'
+    : 'w-[210mm] min-w-[210mm] max-w-[210mm] min-h-[297mm]';
+$printLabel = $activeTab === 'absen'
+    ? 'Cetak Daftar Hadir (' . $paperSize . ')'
+    : ($activeTab === 'berita'
+        ? 'Cetak Berita Acara (' . $paperSize . ')'
+        : 'Cetak Kartu (' . $paperSize . ')');
+
 $printDisabled = ($activeTab !== 'berita' && count($siswaList) === 0);
 $currentActionUrl = '?menu=ujian-cbt-2-cbtcetak&tab=' . urlencode($activeTab)
+    . '&paper=' . urlencode($paperSize)
     . ($selectedLevel !== '' ? '&tingkat=' . urlencode($selectedLevel) : '')
     . ($selectedKelasId !== '' ? '&kelas=' . urlencode($selectedKelasId) : '');
 $guruNipJson = json_encode($guruNipMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?: '{}';
 ?>
+<style id="cbt2-cetak-print-page">
+  @media print {
+    @page {
+      size: <?= $pageDims ?>;
+      margin: <?= $pageMargin ?>;
+    }
+    .cbt2-print-sheet {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+  }
+</style>
 <div class="space-y-3">
-  <div class="no-print space-y-3">
+  <div class="no-print print:hidden space-y-3">
     <?= cbt2RenderHero(
         'Cetak & Kop Dokumen Ujian',
-        'Cetak kartu peserta, daftar hadir, dan berita acara ujian per kelas.',
+        'Cetak kartu peserta, daftar hadir, dan berita acara ujian per kelas format A4 & F4.',
         'Pelaksanaan Ujian · Administrasi Cetak',
         'from-teal-700 via-cyan-700 to-slate-800',
-        '<button type="button" onclick="window.print()" ' . ($printDisabled ? 'disabled' : '') . ' class="px-3.5 py-2 rounded-xl bg-white text-slate-900 text-xs font-bold hover:bg-cyan-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer inline-flex items-center gap-1.5 shadow-sm transition-colors"><i data-lucide="printer" class="w-4 h-4 text-teal-700"></i> <span>Cetak Dokumen</span></button>',
+        '<button type="button" onclick="window.print()" ' . ($printDisabled ? 'disabled' : '') . ' class="px-3.5 py-2 rounded-xl bg-white text-slate-900 text-xs font-bold hover:bg-cyan-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer inline-flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap"><i data-lucide="printer" class="w-4 h-4 text-teal-700"></i> <span>' . e($printLabel) . '</span></button>',
         'printer'
     ) ?>
     <?= cbt2RenderFlash($cbt2FlashMsg, $cbt2FlashType) ?>
@@ -243,6 +317,7 @@ $guruNipJson = json_encode($guruNipMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | 
         <div class="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
           <?php foreach ($tabs as $tabKey => $tabLabel):
             $tabUrl = '?menu=ujian-cbt-2-cbtcetak&tab=' . urlencode($tabKey)
+                . '&paper=' . urlencode($paperSize)
                 . ($selectedLevel !== '' ? '&tingkat=' . urlencode($selectedLevel) : '')
                 . ($selectedKelasId !== '' ? '&kelas=' . urlencode($selectedKelasId) : '');
             $isActiveTab = $activeTab === $tabKey;
@@ -253,7 +328,21 @@ $guruNipJson = json_encode($guruNipMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | 
             ><?= e($tabLabel) ?></a>
           <?php endforeach; ?>
         </div>
-        <?= cbt2RenderLevelKelasFilterBar($lkFilter, 'ujian-cbt-2-cbtcetak', '<input type="hidden" name="tab" value="' . e($activeTab) . '">') ?>
+        <?= cbt2RenderLevelKelasFilterBar($lkFilter, 'ujian-cbt-2-cbtcetak', '<input type="hidden" name="tab" value="' . e($activeTab) . '"><input type="hidden" name="paper" value="' . e($paperSize) . '">') ?>
+        <div class="inline-flex items-center gap-1 bg-indigo-50 p-1 rounded-lg border border-indigo-200/80">
+          <?php foreach (['A4' => 'A4 (210×297)', 'F4' => 'F4 (215×330)'] as $pKey => $pLbl):
+            $paperUrl = '?menu=ujian-cbt-2-cbtcetak&tab=' . urlencode($activeTab)
+                . '&paper=' . urlencode($pKey)
+                . ($selectedLevel !== '' ? '&tingkat=' . urlencode($selectedLevel) : '')
+                . ($selectedKelasId !== '' ? '&kelas=' . urlencode($selectedKelasId) : '');
+            $isActivePaper = $paperSize === $pKey;
+          ?>
+            <a
+              href="<?= e($paperUrl) ?>"
+              class="px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap <?= $isActivePaper ? 'bg-indigo-600 text-white shadow-xs' : 'text-indigo-700 hover:text-indigo-900 hover:bg-white/80' ?>"
+            ><?= e($pLbl) ?></a>
+          <?php endforeach; ?>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2.5">
         <?php if ($canManagePetugas): ?>
@@ -833,153 +922,245 @@ $guruNipJson = json_encode($guruNipMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | 
         Belum ada peserta ujian terdaftar pada kelas <?= e($selectedKelasName) ?>.
       </div>
     <?php else: ?>
-      <div class="bg-white border border-slate-300 rounded-xl p-5 sm:p-7 space-y-4 shadow-xs text-xs cbt2-fade-up cbt2-stagger-2">
-        <?= $renderStsKop('Daftar Hadir Peserta Ujian CBT · TA ' . $academicYear, false) ?>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-700 pt-1">
-          <div><span class="text-slate-500 inline-block w-28">Kelas</span>: <strong><?= e($selectedKelasName) ?></strong></div>
-          <div><span class="text-slate-500 inline-block w-28">Tahun Pelajaran</span>: <strong><?= e($academicYear) ?></strong></div>
-          <div><span class="text-slate-500 inline-block w-28">Jumlah Peserta</span>: <strong><?= count($siswaList) ?> siswa</strong></div>
-          <div><span class="text-slate-500 inline-block w-28">Semester</span>: <strong><?= e($activeSmtName) ?></strong></div>
+      <div class="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+        <div class="no-print print:hidden flex items-center justify-between max-w-full mx-auto mb-2 px-1 text-[11px] text-slate-500">
+          <span>
+            Pratinjau Daftar Hadir · Format <strong class="text-slate-700"><?= e($paperSize) ?></strong> (<?= $paperSize === 'F4' ? '215 × 330 mm' : '210 × 297 mm' ?>)
+          </span>
+          <span class="font-mono text-slate-600">
+            <?= count($siswaList) ?> peserta · Kelas <?= e($selectedKelasName) ?>
+          </span>
         </div>
+        <article
+          style="font-family: Arial, Helvetica, sans-serif; padding-top: 12mm; padding-bottom: 12mm; padding-left: 14mm; padding-right: 14mm;"
+          class="cbt2-print-sheet shrink-0 box-border mx-auto bg-white border border-slate-300 rounded-xl shadow-sm text-black print:rounded-none print:border-0 print:!p-0 print:shadow-none print:w-full print:min-w-0 print:max-w-none print:min-h-0 flex flex-col cbt2-fade-up cbt2-stagger-2 <?= e($sheetSizeClass) ?>"
+        >
+          <?= $renderStsKop(
+              'Tahun Pelajaran ' . $academicYear . ' · Semester ' . $activeSmtName,
+              false,
+              'Daftar Hadir Peserta Ujian Berbasis Komputer (CBT)'
+          ) ?>
 
-        <div class="overflow-x-auto">
-          <table class="w-full border-collapse border border-slate-400 text-xs">
+          <div class="grid grid-cols-2 gap-x-6 gap-y-1 text-[9.5pt] text-slate-900 mb-[3.5mm]">
+            <div class="space-y-1">
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Kelas / Rombel</span>
+                <span>:</span>
+                <strong class="font-bold text-black"><?= e($selectedKelasName) ?></strong>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Jumlah Peserta</span>
+                <span>:</span>
+                <strong class="font-bold text-black tabular-nums"><?= count($siswaList) ?> siswa</strong>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Mata Pelajaran</span>
+                <span>:</span>
+                <span class="flex-1 border-b border-dotted border-slate-500 h-[3.8mm]"></span>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Tahun Pelajaran</span>
+                <span>:</span>
+                <strong class="font-bold text-black"><?= e($academicYear) ?></strong>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Semester</span>
+                <span>:</span>
+                <strong class="font-bold text-black"><?= e($activeSmtName) ?></strong>
+              </div>
+              <div class="flex items-baseline gap-1.5">
+                <span class="w-[30mm] shrink-0 text-slate-700">Hari / Tanggal</span>
+                <span>:</span>
+                <span class="flex-1 border-b border-dotted border-slate-500 h-[3.8mm]"></span>
+              </div>
+            </div>
+          </div>
+
+          <table class="w-full border-collapse border border-black text-[9.5pt]">
             <thead>
-              <tr class="bg-slate-100 text-slate-800">
-                <th class="border border-slate-400 px-2.5 py-2 text-center w-10">No</th>
-                <th class="border border-slate-400 px-2.5 py-2 text-left w-36">No. Peserta</th>
-                <th class="border border-slate-400 px-2.5 py-2 text-left">Nama Siswa</th>
-                <th class="border border-slate-400 px-2.5 py-2 text-center w-24">Kelas</th>
-                <th class="border border-slate-400 px-2.5 py-2 text-center w-44">Tanda Tangan</th>
+              <tr class="bg-slate-100 text-black font-bold">
+                <th class="border border-black px-2 py-2 text-center w-[10mm]">No</th>
+                <th class="border border-black px-2.5 py-2 text-center w-[34mm]">No. Peserta</th>
+                <th class="border border-black px-2.5 py-2 text-left">Nama Lengkap Siswa</th>
+                <th class="border border-black px-1.5 py-2 text-center w-[11mm]">L/P</th>
+                <th class="border border-black px-2 py-2 text-center w-[22mm]">Kelas</th>
+                <th class="border border-black px-2.5 py-2 text-center w-[46mm]">Tanda Tangan</th>
               </tr>
             </thead>
             <tbody>
               <?php foreach ($siswaList as $idx => $s):
                 $np = (string)($nomorBySiswa[(string)($s['id_siswa'] ?? '')]['nomor_peserta'] ?? '-');
                 $isOdd = ($idx % 2) === 0;
+                $rowPad = $paperSize === 'F4' ? 'py-2.5' : 'py-2';
+                $jkRaw = strtoupper(trim((string)($s['jenis_kelamin'] ?? '')));
+                $jkShort = $jkRaw === 'P' ? 'P' : ($jkRaw === 'L' ? 'L' : '-');
               ?>
                 <tr class="break-inside-avoid">
-                  <td class="border border-slate-400 px-2.5 py-2 text-center tabular-nums"><?= $idx + 1 ?></td>
-                  <td class="border border-slate-400 px-2.5 py-2 font-mono"><?= e($np) ?></td>
-                  <td class="border border-slate-400 px-2.5 py-2 font-medium text-slate-900"><?= e((string)($s['nama'] ?? '-')) ?></td>
-                  <td class="border border-slate-400 px-2.5 py-2 text-center"><?= e($selectedKelasName) ?></td>
-                  <td class="border border-slate-400 px-3 py-2 text-slate-500 <?= $isOdd ? 'text-left' : 'text-right' ?>">
+                  <td class="border border-black px-2 <?= $rowPad ?> text-center tabular-nums"><?= $idx + 1 ?></td>
+                  <td class="border border-black px-2.5 <?= $rowPad ?> font-mono text-center text-[9pt]"><?= e($np) ?></td>
+                  <td class="border border-black px-2.5 <?= $rowPad ?> font-medium text-black"><?= e((string)($s['nama'] ?? '-')) ?></td>
+                  <td class="border border-black px-1.5 <?= $rowPad ?> text-center"><?= e($jkShort) ?></td>
+                  <td class="border border-black px-2 <?= $rowPad ?> text-center"><?= e($selectedKelasName) ?></td>
+                  <td class="border border-black px-3 <?= $rowPad ?> text-slate-600 text-[9pt] <?= $isOdd ? 'text-left' : 'text-right' ?>">
                     <?= $idx + 1 ?>. ........................
                   </td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
           </table>
-        </div>
 
-        <div class="grid grid-cols-2 gap-6 pt-6 text-xs text-slate-800 break-inside-avoid">
-          <div class="text-center space-y-12">
-            <div>
-              <div>Mengetahui,</div>
-              <div class="font-semibold">Proktor CBT</div>
+          <div class="grid grid-cols-2 gap-8 text-[9.5pt] text-black break-inside-avoid <?= $paperSize === 'F4' ? 'pt-9' : 'pt-7' ?>">
+            <div class="text-center space-y-14">
+              <div>
+                <div>Mengetahui,</div>
+                <div class="font-bold">Proktor CBT</div>
+              </div>
+              <div class="space-y-0.5">
+                <div class="font-bold underline underline-offset-4"><?= e($proktorName !== '' ? $proktorName : '........................................') ?></div>
+                <div class="text-[9pt] text-slate-700 font-mono">NIP. <?= e($proktorNip !== '' ? $proktorNip : '................................') ?></div>
+              </div>
             </div>
-            <div class="space-y-0.5">
-              <div class="font-semibold underline underline-offset-4"><?= e($proktorName !== '' ? $proktorName : '........................................') ?></div>
-              <div class="text-[11px] text-slate-600 font-mono">NIP. <?= e($proktorNip !== '' ? $proktorNip : '................................') ?></div>
+            <div class="text-center space-y-14">
+              <div>
+                <div><?= e($schoolCity !== '' ? $schoolCity . ', ............................' : '............................') ?></div>
+                <div class="font-bold">Pengawas Ruang</div>
+              </div>
+              <div class="space-y-0.5">
+                <div class="font-bold underline underline-offset-4"><?= e($pengawasName !== '' ? $pengawasName : '........................................') ?></div>
+                <div class="text-[9pt] text-slate-700 font-mono">NIP. <?= e($pengawasNip !== '' ? $pengawasNip : '................................') ?></div>
+              </div>
             </div>
           </div>
-          <div class="text-center space-y-12">
-            <div>
-              <div><?= e($schoolCity !== '' ? $schoolCity . ', ............................' : '............................') ?></div>
-              <div class="font-semibold">Pengawas Ruang</div>
-            </div>
-            <div class="space-y-0.5">
-              <div class="font-semibold underline underline-offset-4"><?= e($pengawasName !== '' ? $pengawasName : '........................................') ?></div>
-              <div class="text-[11px] text-slate-600 font-mono">NIP. <?= e($pengawasNip !== '' ? $pengawasNip : '................................') ?></div>
-            </div>
-          </div>
-        </div>
+        </article>
       </div>
     <?php endif; ?>
   <?php else: ?>
-    <div class="bg-white border border-slate-300 rounded-xl p-6 sm:p-8 space-y-3 shadow-xs text-xs leading-relaxed text-slate-800 cbt2-fade-up cbt2-stagger-2">
-      <?= $renderStsKop('Berita Acara Pelaksanaan Ujian CBT · TA ' . $academicYear, false) ?>
-
-      <p class="text-justify pt-1">
-        Pada hari ini <strong>....................</strong> tanggal <strong>........</strong> bulan <strong>....................</strong> tahun <strong>........</strong>,
-        telah diselenggarakan Ujian Berbasis Komputer (CBT) di <strong><?= e($schoolName) ?></strong> untuk:
-      </p>
-
-      <table class="w-full text-xs">
-        <tbody>
-          <tr>
-            <td class="py-1.5 w-48 text-slate-600">Kelas</td>
-            <td class="py-1.5 font-semibold">: <?= e($selectedKelasName) ?></td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Tahun Pelajaran / Semester</td>
-            <td class="py-1.5 font-semibold">: <?= e($academicYear) ?> / <?= e($activeSmtName) ?></td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Mata Pelajaran</td>
-            <td class="py-1.5">: ..................................................................</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Ruang / Sesi</td>
-            <td class="py-1.5">: ..................................................................</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Waktu Pelaksanaan</td>
-            <td class="py-1.5">: Pukul .......... s.d. .......... WIB</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Jumlah Peserta Terdaftar</td>
-            <td class="py-1.5 font-semibold tabular-nums">: <?= count($siswaList) ?> orang</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Jumlah Peserta Hadir</td>
-            <td class="py-1.5">: ............ orang</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600">Jumlah Peserta Tidak Hadir</td>
-            <td class="py-1.5">: ............ orang</td>
-          </tr>
-          <tr>
-            <td class="py-1.5 text-slate-600 align-top">Nomor Peserta Tidak Hadir</td>
-            <td class="py-1.5">: ..................................................................</td>
-          </tr>
-        </tbody>
-      </table>
-
-      <div class="space-y-1.5">
-        <div class="font-semibold text-slate-800">Catatan selama pelaksanaan ujian:</div>
-        <div class="border border-slate-400 rounded-lg min-h-20 p-3 text-slate-400">
-          ................................................................................................................................................
-        </div>
+    <div class="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+      <div class="no-print print:hidden flex items-center justify-between max-w-full mx-auto mb-2 px-1 text-[11px] text-slate-500">
+        <span>
+          Pratinjau Berita Acara · Format <strong class="text-slate-700"><?= e($paperSize) ?></strong> (<?= $paperSize === 'F4' ? '215 × 330 mm' : '210 × 297 mm' ?>)
+        </span>
+        <span class="font-mono text-slate-600">
+          Kelas <?= e($selectedKelasName) ?> · <?= count($siswaList) ?> peserta
+        </span>
       </div>
+      <article
+        style="font-family: Arial, Helvetica, sans-serif; padding-top: 12mm; padding-bottom: 12mm; padding-left: 14mm; padding-right: 14mm;"
+        class="cbt2-print-sheet shrink-0 box-border mx-auto bg-white border border-slate-300 rounded-xl shadow-sm text-[10pt] leading-[1.55] text-black print:rounded-none print:border-0 print:!p-0 print:shadow-none print:w-full print:min-w-0 print:max-w-none print:min-h-0 flex flex-col cbt2-fade-up cbt2-stagger-2 <?= e($sheetSizeClass) ?> <?= $paperSize === 'F4' ? 'space-y-4' : 'space-y-3' ?>"
+      >
+        <?= $renderStsKop(
+            'Tahun Pelajaran ' . $academicYear . ' · Semester ' . $activeSmtName,
+            false,
+            'Berita Acara Pelaksanaan Ujian Berbasis Komputer (CBT)'
+        ) ?>
 
-      <p class="text-justify">
-        Demikian berita acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.
-      </p>
+        <p class="text-justify">
+          Pada hari ini <strong class="inline-block min-w-[26mm] border-b border-dotted border-slate-700">&nbsp;</strong>
+          tanggal <strong class="inline-block min-w-[12mm] border-b border-dotted border-slate-700">&nbsp;</strong>
+          bulan <strong class="inline-block min-w-[26mm] border-b border-dotted border-slate-700">&nbsp;</strong>
+          tahun <strong class="inline-block min-w-[16mm] border-b border-dotted border-slate-700">&nbsp;</strong>,
+          telah diselenggarakan Ujian Berbasis Komputer (CBT) di <strong><?= e($schoolName) ?></strong> dengan rincian pelaksanaan sebagai berikut:
+        </p>
 
-      <div class="grid grid-cols-2 gap-6 pt-6 text-xs text-slate-800 break-inside-avoid">
-        <div class="text-center space-y-12">
-          <div>
-            <div>Mengetahui,</div>
-            <div class="font-semibold">Proktor CBT</div>
-          </div>
-          <div class="space-y-0.5">
-            <div class="font-semibold underline underline-offset-4"><?= e($proktorName !== '' ? $proktorName : '........................................') ?></div>
-            <div class="text-[11px] text-slate-600 font-mono">NIP. <?= e($proktorNip !== '' ? $proktorNip : '................................') ?></div>
+        <table class="w-full text-[10pt]">
+          <tbody>
+            <tr>
+              <td class="py-1.5 w-[56mm] text-slate-800">Kelas / Rombel</td>
+              <td class="py-1.5 w-[4mm] text-center">:</td>
+              <td class="py-1.5 font-bold text-black"><?= e($selectedKelasName) ?></td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Tahun Pelajaran / Semester</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5 font-bold text-black"><?= e($academicYear) ?> / <?= e($activeSmtName) ?></td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Mata Pelajaran</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5"><span class="inline-block w-full border-b border-dotted border-slate-600">&nbsp;</span></td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Ruang / Sesi Ujian</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5"><span class="inline-block w-full border-b border-dotted border-slate-600">&nbsp;</span></td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Waktu Pelaksanaan</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5">
+                Pukul <span class="inline-block w-[18mm] border-b border-dotted border-slate-600">&nbsp;</span> s.d.
+                <span class="inline-block w-[18mm] border-b border-dotted border-slate-600">&nbsp;</span> WIB
+              </td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Jumlah Peserta Terdaftar</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5 font-bold tabular-nums"><?= count($siswaList) ?> orang</td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Jumlah Peserta Hadir</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5"><span class="inline-block w-[20mm] border-b border-dotted border-slate-600">&nbsp;</span> orang</td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800">Jumlah Peserta Tidak Hadir</td>
+              <td class="py-1.5 text-center">:</td>
+              <td class="py-1.5"><span class="inline-block w-[20mm] border-b border-dotted border-slate-600">&nbsp;</span> orang</td>
+            </tr>
+            <tr>
+              <td class="py-1.5 text-slate-800 align-top">Nomor Peserta Tidak Hadir</td>
+              <td class="py-1.5 text-center align-top">:</td>
+              <td class="py-1.5">
+                <div class="space-y-2 pt-1">
+                  <div class="border-b border-dotted border-slate-600 h-4"></div>
+                  <div class="border-b border-dotted border-slate-600 h-4"></div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="space-y-1.5 pt-1">
+          <div class="font-bold text-black">Catatan selama pelaksanaan ujian:</div>
+          <div class="border border-black rounded-sm p-3 flex flex-col justify-between <?= $paperSize === 'F4' ? 'min-h-[38mm]' : 'min-h-[26mm]' ?>">
+            <div class="border-b border-dotted border-slate-400 h-5"></div>
+            <div class="border-b border-dotted border-slate-400 h-5"></div>
+            <div class="border-b border-dotted border-slate-400 h-5"></div>
+            <?php if ($paperSize === 'F4'): ?>
+              <div class="border-b border-dotted border-slate-400 h-5"></div>
+            <?php endif; ?>
           </div>
         </div>
-        <div class="text-center space-y-12">
-          <div>
-            <div><?= e($schoolCity !== '' ? $schoolCity . ', ............................' : '............................') ?></div>
-            <div class="font-semibold">Pengawas Ruang</div>
+
+        <p class="text-justify pt-1">
+          Demikian berita acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.
+        </p>
+
+        <div class="grid grid-cols-2 gap-8 text-[10pt] text-black break-inside-avoid <?= $paperSize === 'F4' ? 'pt-9' : 'pt-7' ?>">
+          <div class="text-center space-y-14">
+            <div>
+              <div>Mengetahui,</div>
+              <div class="font-bold">Proktor CBT</div>
+            </div>
+            <div class="space-y-0.5">
+              <div class="font-bold underline underline-offset-4"><?= e($proktorName !== '' ? $proktorName : '........................................') ?></div>
+              <div class="text-[9pt] text-slate-700 font-mono">NIP. <?= e($proktorNip !== '' ? $proktorNip : '................................') ?></div>
+            </div>
           </div>
-          <div class="space-y-0.5">
-            <div class="font-semibold underline underline-offset-4"><?= e($pengawasName !== '' ? $pengawasName : '........................................') ?></div>
-            <div class="text-[11px] text-slate-600 font-mono">NIP. <?= e($pengawasNip !== '' ? $pengawasNip : '................................') ?></div>
+          <div class="text-center space-y-14">
+            <div>
+              <div><?= e($schoolCity !== '' ? $schoolCity . ', ............................' : '............................') ?></div>
+              <div class="font-bold">Pengawas Ruang</div>
+            </div>
+            <div class="space-y-0.5">
+              <div class="font-bold underline underline-offset-4"><?= e($pengawasName !== '' ? $pengawasName : '........................................') ?></div>
+              <div class="text-[9pt] text-slate-700 font-mono">NIP. <?= e($pengawasNip !== '' ? $pengawasNip : '................................') ?></div>
+            </div>
           </div>
         </div>
-      </div>
+      </article>
     </div>
   <?php endif; ?>
 </div>

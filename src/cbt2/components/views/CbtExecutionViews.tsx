@@ -48,8 +48,24 @@ const JENIS_SOAL_LABEL: Record<number, string> = {
   5: 'Uraian / Esai',
 };
 
-function renderKopTextLine(line: KopLineConfig) {
+function renderKopTextLine(line: KopLineConfig, fullDoc = false) {
   if (!line.text) return null;
+  if (fullDoc) {
+    const ptSize = Math.max(7.5, Math.round((Number(line.fontSize) || 11) * 0.75 * 100) / 100);
+    return (
+      <div
+        style={{
+          fontSize: `${ptSize}pt`,
+          marginBottom: `${line.spacingAfter ?? 0.5}mm`,
+        }}
+        className={`leading-[1.22] ${
+          line.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
+        } ${line.fontStyle === 'italic' ? 'italic' : 'not-italic'}`}
+      >
+        {line.text}
+      </div>
+    );
+  }
   const ptSize = Math.round((Number(line.fontSize) || 11) * 0.62 * 10) / 10;
   return (
     <div
@@ -82,6 +98,7 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
   const [koreksiSiswaId, setKoreksiSiswaId] = useState<number | null>(null);
   const [koreksiScores, setKoreksiScores] = useState<Record<string, string>>({});
   const [cetakTab, setCetakTab] = useState<'kartu' | 'absen' | 'berita'>('kartu');
+  const [paperSize, setPaperSize] = useState<'A4' | 'F4'>('A4');
   const [proktorInput, setProktorInput] = useState(
     db.cbt_kop_absensi?.proktor || db.cbt_kop_berita?.proktor || ''
   );
@@ -98,6 +115,25 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
   const [fotoProfilPInput, setFotoProfilPInput] = useState(db.cbt_kop_kartu?.foto_profil_p || '');
   const [savingPetugas, setSavingPetugas] = useState(false);
   const [showPetugasPanel, setShowPetugasPanel] = useState(false);
+
+  useEffect(() => {
+    if (route !== 'cbtcetak') return;
+    const styleEl = document.createElement('style');
+    styleEl.id = 'cbt2-cetak-print-page';
+    const pageDims = paperSize === 'F4' ? '215mm 330mm' : '210mm 297mm';
+    const pageMargin = cetakTab === 'kartu' ? '10mm 10mm' : '12mm 14mm';
+    styleEl.textContent = `@media print {
+  @page { size: ${pageDims}; margin: ${pageMargin}; }
+  .cbt2-print-sheet {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}`;
+    document.head.appendChild(styleEl);
+    return () => {
+      styleEl.remove();
+    };
+  }, [route, paperSize, cetakTab]);
 
   // Galeri Folder Tersimpan (Google Drive)
   const [mediaTarget, setMediaTarget] = useState<'L' | 'P' | null>(null);
@@ -404,59 +440,135 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
       'from-violet-600 to-purple-600',
       'from-emerald-600 to-teal-600',
     ];
-    const renderStsKop = (subtitle: string, compact = false) => (
-      <div>
-        <div className="flex items-center justify-between gap-2.5">
-          <div className={`${compact ? 'w-11 h-11' : 'w-14 h-14'} shrink-0 flex items-center justify-center`}>
-            <img
-              src={logoLeft}
-              alt="Logo Sekolah"
-              className={`${compact ? 'max-w-11 max-h-11' : 'max-w-14 max-h-14'} w-auto h-auto object-contain`}
-              referrerPolicy="no-referrer"
-            />
+    const renderStsKop = (subtitle: string, compact = false, docTitle?: string) => {
+      if (compact) {
+        return (
+          <div>
+            <div className="flex items-center justify-between gap-2.5">
+              <div className="w-11 h-11 shrink-0 flex items-center justify-center">
+                <img
+                  src={logoLeft}
+                  alt="Logo Sekolah"
+                  className="max-w-11 max-h-11 w-auto h-auto object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="text-center flex-1 min-w-0 text-slate-900">
+                {renderKopTextLine(kop.line1)}
+                {renderKopTextLine(kop.line2)}
+                {renderKopTextLine(kop.line3)}
+                {(kop.line4.text || kop.line4.secondaryText) && (
+                  <div
+                    style={{ fontSize: '7.5pt' }}
+                    className={`flex items-center justify-center gap-2 leading-tight truncate ${
+                      kop.line4.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
+                    } ${kop.line4.fontStyle === 'italic' ? 'italic' : 'not-italic'}`}
+                  >
+                    {kop.line4.text && <span>{kop.line4.text}</span>}
+                    {kop.line4.secondaryText && <span>{kop.line4.secondaryText}</span>}
+                  </div>
+                )}
+                {renderKopTextLine(kop.line5)}
+                {renderKopTextLine(kop.line6)}
+              </div>
+              <div className="w-11 h-11 shrink-0 flex items-center justify-center">
+                {logoRight && (
+                  <img
+                    src={logoRight}
+                    alt="Logo Kanan Sekolah"
+                    className="max-w-11 max-h-11 w-auto h-auto object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+              </div>
+            </div>
+            <div className="mt-1.5">
+              <div className="border-t-2 border-slate-800" />
+              <div className="mt-[2px] border-t border-slate-600" />
+            </div>
+            <div className="text-center font-bold text-slate-800 uppercase tracking-wide text-[10px] mt-1">
+              {subtitle}
+            </div>
           </div>
-          <div className="text-center flex-1 min-w-0 text-slate-900">
-            {renderKopTextLine(kop.line1)}
-            {renderKopTextLine(kop.line2)}
-            {renderKopTextLine(kop.line3)}
-            {(kop.line4.text || kop.line4.secondaryText) && (
-              <div
-                style={{ fontSize: '7.5pt' }}
-                className={`flex items-center justify-center gap-2 leading-tight truncate ${
-                  kop.line4.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
-                } ${kop.line4.fontStyle === 'italic' ? 'italic' : 'not-italic'}`}
-              >
-                {kop.line4.text && <span>{kop.line4.text}</span>}
-                {kop.line4.secondaryText && <span>{kop.line4.secondaryText}</span>}
+        );
+      }
+
+      const l4Pt = Math.max(7.5, Math.round((Number(kop.line4.fontSize) || 11) * 0.75 * 100) / 100);
+      return (
+        <header style={{ marginBottom: paperSize === 'F4' ? '4.5mm' : '3.5mm' }}>
+          <div className="flex items-center justify-between gap-[3.5mm]">
+            <div className="w-[19mm] h-[19mm] shrink-0 flex items-center justify-center">
+              {logoLeft && (
+                <img
+                  src={logoLeft}
+                  alt="Logo Sekolah"
+                  className="max-w-[19mm] max-h-[19mm] w-auto h-auto object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              )}
+            </div>
+            <div className="text-center flex-1 min-w-0 text-black leading-[1.22]">
+              {renderKopTextLine(kop.line1, true)}
+              {renderKopTextLine(kop.line2, true)}
+              {renderKopTextLine(kop.line3, true)}
+              {(kop.line4.text || kop.line4.secondaryText) && (
+                <div
+                  style={{
+                    fontSize: `${l4Pt}pt`,
+                    marginBottom: `${kop.line4.spacingAfter ?? 0.5}mm`,
+                  }}
+                  className={`flex items-center justify-center gap-3 leading-[1.22] ${
+                    kop.line4.fontWeight === 'bold' ? 'font-bold' : 'font-normal'
+                  } ${kop.line4.fontStyle === 'italic' ? 'italic' : 'not-italic'}`}
+                >
+                  {kop.line4.text && <span>{kop.line4.text}</span>}
+                  {kop.line4.secondaryText && <span>{kop.line4.secondaryText}</span>}
+                </div>
+              )}
+              {renderKopTextLine(kop.line5, true)}
+              {renderKopTextLine(kop.line6, true)}
+            </div>
+            <div className="w-[19mm] h-[19mm] shrink-0 flex items-center justify-center">
+              {logoRight && (
+                <img
+                  src={logoRight}
+                  alt="Logo Kanan Sekolah"
+                  className="max-w-[19mm] max-h-[19mm] w-auto h-auto object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              )}
+            </div>
+          </div>
+          <div className="mt-[2.2mm]">
+            <div className="border-t-[2.2px] border-black" />
+            <div className="mt-[1.8px] border-t border-black" />
+          </div>
+          <div className="text-center text-black mt-[3mm]">
+            {docTitle && (
+              <div className="font-bold uppercase tracking-wide text-[11.5pt] leading-snug">
+                {docTitle}
               </div>
             )}
-            {renderKopTextLine(kop.line5)}
-            {renderKopTextLine(kop.line6)}
+            <div className="font-semibold uppercase tracking-wide text-[9.5pt] text-slate-800 mt-[0.6mm]">
+              {subtitle}
+            </div>
           </div>
-          <div className={`${compact ? 'w-11 h-11' : 'w-14 h-14'} shrink-0 flex items-center justify-center`}>
-            {logoRight && (
-              <img
-                src={logoRight}
-                alt="Logo Kanan Sekolah"
-                className={`${compact ? 'max-w-11 max-h-11' : 'max-w-14 max-h-14'} w-auto h-auto object-contain`}
-                referrerPolicy="no-referrer"
-              />
-            )}
-          </div>
-        </div>
-        <div className="mt-1.5">
-          <div className="border-t-2 border-slate-800" />
-          <div className="mt-[2px] border-t border-slate-600" />
-        </div>
-        <div
-          className={`text-center font-bold text-slate-800 uppercase tracking-wide ${
-            compact ? 'text-[10px] mt-1' : 'text-xs mt-2'
-          }`}
-        >
-          {subtitle}
-        </div>
-      </div>
-    );
+        </header>
+      );
+    };
+
+    const sheetSizeClass =
+      paperSize === 'F4'
+        ? 'w-[215mm] min-w-[215mm] max-w-[215mm] min-h-[330mm]'
+        : 'w-[210mm] min-w-[210mm] max-w-[210mm] min-h-[297mm]';
+
+    const printLabel =
+      cetakTab === 'absen'
+        ? `Cetak Daftar Hadir (${paperSize})`
+        : cetakTab === 'berita'
+          ? `Cetak Berita Acara (${paperSize})`
+          : `Cetak Kartu (${paperSize})`;
+
     const tabs: Array<{ key: 'kartu' | 'absen' | 'berita'; label: string }> = [
       { key: 'kartu', label: 'Kartu Peserta' },
       { key: 'absen', label: 'Daftar Hadir' },
@@ -464,7 +576,7 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
     ];
     return (
       <div className="space-y-3">
-        <div className="no-print space-y-3">
+        <div className="no-print print:hidden space-y-3">
           <section className="relative overflow-hidden rounded-xl bg-gradient-to-br from-teal-700 via-cyan-700 to-slate-800 cbt-animated-gradient text-white px-4 py-3.5 shadow-md cbt-fade-up">
             <span
               aria-hidden="true"
@@ -479,7 +591,7 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
                   <div className="text-[11px] font-semibold text-cyan-100">Pelaksanaan Ujian · Administrasi Cetak</div>
                   <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">Cetak &amp; Kop Dokumen Ujian</h2>
                   <p className="text-xs text-cyan-50/90 mt-0.5">
-                    Cetak kartu peserta, daftar hadir, dan berita acara ujian per kelas.
+                    Cetak kartu peserta, daftar hadir, dan berita acara ujian per kelas format A4 &amp; F4.
                   </p>
                 </div>
               </div>
@@ -487,10 +599,10 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
                 type="button"
                 disabled={cetakTab !== 'berita' && classStudents.length === 0}
                 onClick={() => window.print()}
-                className="px-3.5 py-2 bg-white text-slate-900 hover:bg-cyan-50 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold rounded-lg inline-flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0"
+                className="px-3.5 py-2 bg-white text-slate-900 hover:bg-cyan-50 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold rounded-lg inline-flex items-center gap-1.5 shadow-sm cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Printer className="w-4 h-4 text-teal-700" />
-                <span>Cetak Dokumen</span>
+                <span>{printLabel}</span>
               </button>
             </div>
           </section>
@@ -524,6 +636,30 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
                 })}
               </div>
               {renderLevelKelasFilter('focus:ring-teal-500')}
+              <div className="inline-flex items-center gap-1 bg-indigo-50 p-1 rounded-lg border border-indigo-200/80">
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('A4')}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    paperSize === 'A4'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-indigo-700 hover:text-indigo-900 hover:bg-white/80'
+                  }`}
+                >
+                  A4 (210×297)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaperSize('F4')}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    paperSize === 'F4'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-indigo-700 hover:text-indigo-900 hover:bg-white/80'
+                  }`}
+                >
+                  F4 (215×330)
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <button
@@ -840,33 +976,77 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
               Belum ada peserta ujian terdaftar pada kelas {effectiveKelas?.nama_kelas || '-'}.
             </div>
           ) : (
-            <div className="bg-white border border-slate-300 rounded-xl p-5 sm:p-7 space-y-4 shadow-xs text-xs">
-              {renderStsKop(`Daftar Hadir Peserta Ujian CBT · TA ${activeTpObj?.tahun || '2026/2027'}`)}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-slate-700 pt-1">
-                <div>
-                  <span className="text-slate-500 inline-block w-28">Kelas</span>: <strong>{effectiveKelas?.nama_kelas || '-'}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 inline-block w-28">Tahun Pelajaran</span>: <strong>{activeTpObj?.tahun || '2026/2027'}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 inline-block w-28">Jumlah Peserta</span>: <strong>{classStudents.length} siswa</strong>
-                </div>
-                <div>
-                  <span className="text-slate-500 inline-block w-28">Semester</span>: <strong>{activeSmtObj?.nama_smt || '-'}</strong>
-                </div>
+            <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+              <div className="no-print print:hidden flex items-center justify-between max-w-full mx-auto mb-2 px-1 text-[11px] text-slate-500">
+                <span>
+                  Pratinjau Daftar Hadir · Format <strong className="text-slate-700">{paperSize}</strong> ({paperSize === 'F4' ? '215 × 330 mm' : '210 × 297 mm'})
+                </span>
+                <span className="font-mono text-slate-600">
+                  {classStudents.length} peserta · Kelas {effectiveKelas?.nama_kelas || '-'}
+                </span>
               </div>
+              <article
+                style={{
+                  fontFamily: 'Arial, Helvetica, sans-serif',
+                  paddingTop: '12mm',
+                  paddingBottom: '12mm',
+                  paddingLeft: '14mm',
+                  paddingRight: '14mm',
+                }}
+                className={`cbt2-print-sheet shrink-0 box-border mx-auto bg-white border border-slate-300 rounded-xl shadow-sm text-black print:rounded-none print:border-0 print:!p-0 print:shadow-none print:w-full print:min-w-0 print:max-w-none print:min-h-0 flex flex-col ${sheetSizeClass}`}
+              >
+                {renderStsKop(
+                  `Tahun Pelajaran ${activeTpObj?.tahun || '2026/2027'} · Semester ${activeSmtObj?.nama_smt || '-'}`,
+                  false,
+                  'Daftar Hadir Peserta Ujian Berbasis Komputer (CBT)'
+                )}
 
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse border border-slate-400 text-xs">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-[9.5pt] text-slate-900 mb-[3.5mm]">
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Kelas / Rombel</span>
+                      <span>:</span>
+                      <strong className="font-bold text-black">{effectiveKelas?.nama_kelas || '-'}</strong>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Jumlah Peserta</span>
+                      <span>:</span>
+                      <strong className="font-bold text-black tabular-nums">{classStudents.length} siswa</strong>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Mata Pelajaran</span>
+                      <span>:</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 h-[3.8mm]" />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Tahun Pelajaran</span>
+                      <span>:</span>
+                      <strong className="font-bold text-black">{activeTpObj?.tahun || '2026/2027'}</strong>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Semester</span>
+                      <span>:</span>
+                      <strong className="font-bold text-black">{activeSmtObj?.nama_smt || '-'}</strong>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="w-[30mm] shrink-0 text-slate-700">Hari / Tanggal</span>
+                      <span>:</span>
+                      <span className="flex-1 border-b border-dotted border-slate-500 h-[3.8mm]" />
+                    </div>
+                  </div>
+                </div>
+
+                <table className="w-full border-collapse border border-black text-[9.5pt]">
                   <thead>
-                    <tr className="bg-slate-100 text-slate-800">
-                      <th className="border border-slate-400 px-2.5 py-2 text-center w-10">No</th>
-                      <th className="border border-slate-400 px-2.5 py-2 text-left w-36">No. Peserta</th>
-                      <th className="border border-slate-400 px-2.5 py-2 text-left">Nama Siswa</th>
-                      <th className="border border-slate-400 px-2.5 py-2 text-center w-24">Kelas</th>
-                      <th className="border border-slate-400 px-2.5 py-2 text-center w-44">Tanda Tangan</th>
+                    <tr className="bg-slate-100 text-black font-bold">
+                      <th className="border border-black px-2 py-2 text-center w-[10mm]">No</th>
+                      <th className="border border-black px-2.5 py-2 text-center w-[34mm]">No. Peserta</th>
+                      <th className="border border-black px-2.5 py-2 text-left">Nama Lengkap Siswa</th>
+                      <th className="border border-black px-1.5 py-2 text-center w-[11mm]">L/P</th>
+                      <th className="border border-black px-2 py-2 text-center w-[22mm]">Kelas</th>
+                      <th className="border border-black px-2.5 py-2 text-center w-[46mm]">Tanda Tangan</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -875,13 +1055,27 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
                       const kls = db.master_kelas.find((c) => c.id_kelas === ks?.id_kelas) || effectiveKelas;
                       const np = db.cbt_nomor_peserta.find((n) => n.id_siswa === s.id_siswa && n.id_tp === activeTp);
                       const isOdd = idx % 2 === 0;
+                      const rowPad = paperSize === 'F4' ? 'py-2.5' : 'py-2';
+                      const jkShort =
+                        (s.jenis_kelamin || '').toUpperCase() === 'P'
+                          ? 'P'
+                          : (s.jenis_kelamin || '').toUpperCase() === 'L'
+                            ? 'L'
+                            : '-';
                       return (
                         <tr key={s.id_siswa} className="break-inside-avoid">
-                          <td className="border border-slate-400 px-2.5 py-2 text-center tabular-nums">{idx + 1}</td>
-                          <td className="border border-slate-400 px-2.5 py-2 font-mono">{np?.nomor_peserta || '-'}</td>
-                          <td className="border border-slate-400 px-2.5 py-2 font-medium text-slate-900">{s.nama}</td>
-                          <td className="border border-slate-400 px-2.5 py-2 text-center">{kls?.nama_kelas || '-'}</td>
-                          <td className={`border border-slate-400 px-3 py-2 text-slate-500 ${isOdd ? 'text-left' : 'text-right'}`}>
+                          <td className={`border border-black px-2 ${rowPad} text-center tabular-nums`}>{idx + 1}</td>
+                          <td className={`border border-black px-2.5 ${rowPad} font-mono text-center text-[9pt]`}>
+                            {np?.nomor_peserta || '-'}
+                          </td>
+                          <td className={`border border-black px-2.5 ${rowPad} font-medium text-black`}>{s.nama}</td>
+                          <td className={`border border-black px-1.5 ${rowPad} text-center`}>{jkShort}</td>
+                          <td className={`border border-black px-2 ${rowPad} text-center`}>{kls?.nama_kelas || '-'}</td>
+                          <td
+                            className={`border border-black px-3 ${rowPad} text-slate-600 text-[9pt] ${
+                              isOdd ? 'text-left' : 'text-right'
+                            }`}
+                          >
                             {idx + 1}. ........................
                           </td>
                         </tr>
@@ -889,135 +1083,202 @@ export const CbtExecutionViews: React.FC<CbtExecutionViewsProps> = ({
                     })}
                   </tbody>
                 </table>
+
+                <div
+                  className={`grid grid-cols-2 gap-8 text-[9.5pt] text-black break-inside-avoid ${
+                    paperSize === 'F4' ? 'pt-9' : 'pt-7'
+                  }`}
+                >
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div>Mengetahui,</div>
+                      <div className="font-bold">Proktor CBT</div>
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="font-bold underline underline-offset-4">
+                        {proktorName || '........................................'}
+                      </div>
+                      <div className="text-[9pt] text-slate-700 font-mono">
+                        NIP. {proktorNip || '................................'}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-center space-y-14">
+                    <div>
+                      <div>{schoolCity ? `${schoolCity}, ............................` : '............................'}</div>
+                      <div className="font-bold">Pengawas Ruang</div>
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="font-bold underline underline-offset-4">
+                        {pengawasName || '........................................'}
+                      </div>
+                      <div className="text-[9pt] text-slate-700 font-mono">
+                        NIP. {pengawasNip || '................................'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          ))}
+
+        {cetakTab === 'berita' && (
+          <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+            <div className="no-print print:hidden flex items-center justify-between max-w-full mx-auto mb-2 px-1 text-[11px] text-slate-500">
+              <span>
+                Pratinjau Berita Acara · Format <strong className="text-slate-700">{paperSize}</strong> ({paperSize === 'F4' ? '215 × 330 mm' : '210 × 297 mm'})
+              </span>
+              <span className="font-mono text-slate-600">
+                Kelas {effectiveKelas?.nama_kelas || '-'} · {classStudents.length} peserta
+              </span>
+            </div>
+            <article
+              style={{
+                fontFamily: 'Arial, Helvetica, sans-serif',
+                paddingTop: '12mm',
+                paddingBottom: '12mm',
+                paddingLeft: '14mm',
+                paddingRight: '14mm',
+              }}
+              className={`cbt2-print-sheet shrink-0 box-border mx-auto bg-white border border-slate-300 rounded-xl shadow-sm text-[10pt] leading-[1.55] text-black print:rounded-none print:border-0 print:!p-0 print:shadow-none print:w-full print:min-w-0 print:max-w-none print:min-h-0 flex flex-col ${sheetSizeClass} ${
+                paperSize === 'F4' ? 'space-y-4' : 'space-y-3'
+              }`}
+            >
+              {renderStsKop(
+                `Tahun Pelajaran ${activeTpObj?.tahun || '2026/2027'} · Semester ${activeSmtObj?.nama_smt || '-'}`,
+                false,
+                'Berita Acara Pelaksanaan Ujian Berbasis Komputer (CBT)'
+              )}
+
+              <p className="text-justify">
+                Pada hari ini <strong className="inline-block min-w-[26mm] border-b border-dotted border-slate-700">&nbsp;</strong>{' '}
+                tanggal <strong className="inline-block min-w-[12mm] border-b border-dotted border-slate-700">&nbsp;</strong>{' '}
+                bulan <strong className="inline-block min-w-[26mm] border-b border-dotted border-slate-700">&nbsp;</strong>{' '}
+                tahun <strong className="inline-block min-w-[16mm] border-b border-dotted border-slate-700">&nbsp;</strong>, telah
+                diselenggarakan Ujian Berbasis Komputer (CBT) di <strong>{schoolName}</strong> dengan rincian pelaksanaan sebagai berikut:
+              </p>
+
+              <table className="w-full text-[10pt]">
+                <tbody>
+                  <tr>
+                    <td className="py-1.5 w-[56mm] text-slate-800">Kelas / Rombel</td>
+                    <td className="py-1.5 w-[4mm] text-center">:</td>
+                    <td className="py-1.5 font-bold text-black">{effectiveKelas?.nama_kelas || '-'}</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Tahun Pelajaran / Semester</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5 font-bold text-black">
+                      {activeTpObj?.tahun || '2026/2027'} / {activeSmtObj?.nama_smt || '-'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Mata Pelajaran</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5">
+                      <span className="inline-block w-full border-b border-dotted border-slate-600">&nbsp;</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Ruang / Sesi Ujian</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5">
+                      <span className="inline-block w-full border-b border-dotted border-slate-600">&nbsp;</span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Waktu Pelaksanaan</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5">
+                      Pukul <span className="inline-block w-[18mm] border-b border-dotted border-slate-600">&nbsp;</span> s.d.{' '}
+                      <span className="inline-block w-[18mm] border-b border-dotted border-slate-600">&nbsp;</span> WIB
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Jumlah Peserta Terdaftar</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5 font-bold tabular-nums">{classStudents.length} orang</td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Jumlah Peserta Hadir</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5">
+                      <span className="inline-block w-[20mm] border-b border-dotted border-slate-600">&nbsp;</span> orang
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800">Jumlah Peserta Tidak Hadir</td>
+                    <td className="py-1.5 text-center">:</td>
+                    <td className="py-1.5">
+                      <span className="inline-block w-[20mm] border-b border-dotted border-slate-600">&nbsp;</span> orang
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-1.5 text-slate-800 align-top">Nomor Peserta Tidak Hadir</td>
+                    <td className="py-1.5 text-center align-top">:</td>
+                    <td className="py-1.5">
+                      <div className="space-y-2 pt-1">
+                        <div className="border-b border-dotted border-slate-600 h-4" />
+                        <div className="border-b border-dotted border-slate-600 h-4" />
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div className="space-y-1.5 pt-1">
+                <div className="font-bold text-black">Catatan selama pelaksanaan ujian:</div>
+                <div
+                  className={`border border-black rounded-sm p-3 flex flex-col justify-between ${
+                    paperSize === 'F4' ? 'min-h-[38mm]' : 'min-h-[26mm]'
+                  }`}
+                >
+                  <div className="border-b border-dotted border-slate-400 h-5" />
+                  <div className="border-b border-dotted border-slate-400 h-5" />
+                  <div className="border-b border-dotted border-slate-400 h-5" />
+                  {paperSize === 'F4' && <div className="border-b border-dotted border-slate-400 h-5" />}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-6 pt-6 text-xs text-slate-800 break-inside-avoid">
-                <div className="text-center space-y-12">
+              <p className="text-justify pt-1">
+                Demikian berita acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.
+              </p>
+
+              <div
+                className={`grid grid-cols-2 gap-8 text-[10pt] text-black break-inside-avoid ${
+                  paperSize === 'F4' ? 'pt-9' : 'pt-7'
+                }`}
+              >
+                <div className="text-center space-y-14">
                   <div>
                     <div>Mengetahui,</div>
-                    <div className="font-semibold">Proktor CBT</div>
+                    <div className="font-bold">Proktor CBT</div>
                   </div>
                   <div className="space-y-0.5">
-                    <div className="font-semibold underline underline-offset-4">
+                    <div className="font-bold underline underline-offset-4">
                       {proktorName || '........................................'}
                     </div>
-                    <div className="text-[11px] text-slate-600 font-mono">
+                    <div className="text-[9pt] text-slate-700 font-mono">
                       NIP. {proktorNip || '................................'}
                     </div>
                   </div>
                 </div>
-                <div className="text-center space-y-12">
+                <div className="text-center space-y-14">
                   <div>
                     <div>{schoolCity ? `${schoolCity}, ............................` : '............................'}</div>
-                    <div className="font-semibold">Pengawas Ruang</div>
+                    <div className="font-bold">Pengawas Ruang</div>
                   </div>
                   <div className="space-y-0.5">
-                    <div className="font-semibold underline underline-offset-4">
+                    <div className="font-bold underline underline-offset-4">
                       {pengawasName || '........................................'}
                     </div>
-                    <div className="text-[11px] text-slate-600 font-mono">
+                    <div className="text-[9pt] text-slate-700 font-mono">
                       NIP. {pengawasNip || '................................'}
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
-
-        {cetakTab === 'berita' && (
-          <div className="bg-white border border-slate-300 rounded-xl p-6 sm:p-8 space-y-3 shadow-xs text-xs leading-relaxed text-slate-800">
-            {renderStsKop(`Berita Acara Pelaksanaan Ujian CBT · TA ${activeTpObj?.tahun || '2026/2027'}`)}
-
-            <p className="text-justify pt-1">
-              Pada hari ini <strong>....................</strong> tanggal <strong>........</strong> bulan{' '}
-              <strong>....................</strong> tahun <strong>........</strong>, telah diselenggarakan Ujian Berbasis
-              Komputer (CBT) di <strong>{schoolName}</strong> untuk:
-            </p>
-
-            <table className="w-full text-xs">
-              <tbody>
-                <tr>
-                  <td className="py-1.5 w-48 text-slate-600">Kelas</td>
-                  <td className="py-1.5 font-semibold">: {effectiveKelas?.nama_kelas || '-'}</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Tahun Pelajaran / Semester</td>
-                  <td className="py-1.5 font-semibold">
-                    : {activeTpObj?.tahun || '2026/2027'} / {activeSmtObj?.nama_smt || '-'}
-                  </td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Mata Pelajaran</td>
-                  <td className="py-1.5">: ..................................................................</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Ruang / Sesi</td>
-                  <td className="py-1.5">: ..................................................................</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Waktu Pelaksanaan</td>
-                  <td className="py-1.5">: Pukul .......... s.d. .......... WIB</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Jumlah Peserta Terdaftar</td>
-                  <td className="py-1.5 font-semibold tabular-nums">: {classStudents.length} orang</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Jumlah Peserta Hadir</td>
-                  <td className="py-1.5">: ............ orang</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600">Jumlah Peserta Tidak Hadir</td>
-                  <td className="py-1.5">: ............ orang</td>
-                </tr>
-                <tr>
-                  <td className="py-1.5 text-slate-600 align-top">Nomor Peserta Tidak Hadir</td>
-                  <td className="py-1.5">: ..................................................................</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <div className="space-y-1.5">
-              <div className="font-semibold text-slate-800">Catatan selama pelaksanaan ujian:</div>
-              <div className="border border-slate-400 rounded-lg min-h-20 p-3 text-slate-400">
-                ................................................................................................................................................
-              </div>
-            </div>
-
-            <p className="text-justify">
-              Demikian berita acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.
-            </p>
-
-            <div className="grid grid-cols-2 gap-6 pt-6 text-xs text-slate-800 break-inside-avoid">
-              <div className="text-center space-y-12">
-                <div>
-                  <div>Mengetahui,</div>
-                  <div className="font-semibold">Proktor CBT</div>
-                </div>
-                <div className="space-y-0.5">
-                  <div className="font-semibold underline underline-offset-4">
-                    {proktorName || '........................................'}
-                  </div>
-                  <div className="text-[11px] text-slate-600 font-mono">
-                    NIP. {proktorNip || '................................'}
-                  </div>
-                </div>
-              </div>
-              <div className="text-center space-y-12">
-                <div>
-                  <div>{schoolCity ? `${schoolCity}, ............................` : '............................'}</div>
-                  <div className="font-semibold">Pengawas Ruang</div>
-                </div>
-                <div className="space-y-0.5">
-                  <div className="font-semibold underline underline-offset-4">
-                    {pengawasName || '........................................'}
-                  </div>
-                  <div className="text-[11px] text-slate-600 font-mono">
-                    NIP. {pengawasNip || '................................'}
-                  </div>
-                </div>
-              </div>
-            </div>
+            </article>
           </div>
         )}
 
